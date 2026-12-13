@@ -201,8 +201,8 @@ and `diffmicro_display_opencv.cpp`; every row of the parity table of the GUI pla
 | volume_movie: play a 3-D stack | done | frame player: slider, play / pause, frame rate, loop; non blocking; frames from memory or loaded on demand |
 | analysis_opencv (integrator, averager, angular averager: declared, not written) | done | plug-in hook + built-ins averager, integrator, angular average, histogram |
 | Buttons, trackbars, text box widgets drawn with OpenCV (button_opencv, trackbar_opencv, single_value_trackbar, textbox_opencv, control_opencv, window_control_opencv) | done | replaced by Qt widgets (toolbar, contrast panel); no own widget classes |
-| Configuration window (configure_gui_opencv) | not done | Phase 2 (Qt configuration form) |
-| GRAPH_MODE displays of diffmicro (read image + histogram, power spectrum + "dist", execution map, radial LUT, azimuthal average, average counter, image means) | not done here | Phase 2 replaces the OpenCV backend; every needed function exists (demo "diffmicro" tab shows the same kinds of views from output files) |
+| Configuration window (configure_gui_opencv, diffmicro_config_window) | done (outside qtfigure) | `diffmicro-gui` (`gui/`): configuration form with every field, validation messages of diffmicro, image browser, runs, results |
+| GRAPH_MODE displays of diffmicro (read image + histogram, power spectrum + "dist", execution map, radial LUT, azimuthal average, average counter, image means) | partial | live displays during a run: not done (the OpenCV backend stays; needs execution model (b) or a qtfigure backend of diffmicro_display.h, later phase). `diffmicro-gui` shows the read images (+ histogram in the contrast panel), spectra, azimuthal averages and image means from the files of a run |
 | prova_opencv.cpp test program | done | `qtfigure_demo` |
 
 ## Differences from the OpenCV library (deliberate)
