@@ -66,6 +66,9 @@ endif()
 
 # ---- sources -----------------------------------------------------------------
 # Targets:
+#   diffmicro_format   static library, plain C++17 without CUDA / FFTW / OpenCV: user.txt (read, write, validate)
+#                      and readers of the output files (diffmicro/format/, namespace dmf). Used by the program and
+#                      by programs that prepare configurations or read results (GUI).
 #   diffmicro_core     static library: the computation (CPU/GPU paths, FFTs, azimuthal averages, image loading,
 #                      progress / stop / output files). No main(), no OpenCV GUI (displays through diffmicro_display.h).
 #   diffmicro_display_opencv  static library (DIFFMICRO_WITH_OPENCV_GUI only): the OpenCV figure library display_opencv/
@@ -126,6 +129,18 @@ set(CLI_GUI_SOURCES
   ${SRC}/diffmicro_io_initialization.cpp
 )
 
+set(FORMAT_SOURCES
+  ${SRC}/format/dmf_config.cpp
+  ${SRC}/format/dmf_outputs.cpp
+)
+
+# ---- diffmicro_format -----------------------------------------------------------
+# no dependency: only the C++ standard library (and dirent / the bundled win_dirent.h)
+add_library(diffmicro_format STATIC ${FORMAT_SOURCES})
+target_include_directories(diffmicro_format PUBLIC ${SRC}/format)
+target_compile_features(diffmicro_format PUBLIC cxx_std_17)
+target_compile_definitions(diffmicro_format PRIVATE $<$<CXX_COMPILER_ID:MSVC>:_CRT_SECURE_NO_WARNINGS>)
+
 # flags shared by the targets that compile diffmicro sources
 add_library(diffmicro_build_flags INTERFACE)
 target_compile_definitions(diffmicro_build_flags INTERFACE $<$<CXX_COMPILER_ID:MSVC>:_CRT_SECURE_NO_WARNINGS>)
@@ -140,6 +155,7 @@ target_include_directories(diffmicro_core PUBLIC
   ${FFTW3_INCLUDE_DIR} ${OpenCV_INCLUDE_DIRS})
 # OpenCV: core, imgproc, imgcodecs only (image loading); highgui is linked by the GUI targets
 target_link_libraries(diffmicro_core PUBLIC
+  diffmicro_format
   CUDA::cudart CUDA::cufft
   opencv_core opencv_imgproc opencv_imgcodecs ${FFTW3_LIBRARIES} Threads::Threads
   PRIVATE diffmicro_build_flags)

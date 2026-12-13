@@ -53,6 +53,7 @@ This functions are written for diffmicro.exe application.
 #include "prep_string.h"
 #include "diffmicro_display.h"
 #include "diffmicro_progress.h"
+#include "dmf_config.h"
 
 /*!Enumerator that defines the possibile mode of execution according to different algorithms*/
 enum ui_execution_mode_enum
@@ -65,34 +66,10 @@ enum ui_execution_mode_enum
 
 
 
-/*!
-this structure is used to sort the file names by associating the string of the name to a sorting number
-*/
-struct file_num
-{
-	std::string filename;
-	unsigned int num;
-};
-
-/*!
-function used with std::sort for comparisions of file_num structures
-*/
-bool comp_filenum(file_num &f1, file_num &f2);
-/*!
-This function calculates the number to assign to the structure filenum starting from the string file.
-filenum.num will be the last number readable in the string file
-*/
-void file_num_assign(std::string &file, file_num &filenum);
+/*Image file list, sorting of the file names and output file names: dmf::list_image_files and dmf::make_output_names
+(format library, dmf_config.h).*/
 
 
-/*!One field of a configuration file as read (values split at white space, except paths), and where it came from
-("line 7" or "--set").*/
-struct diffmicro_cfg_field
-{
-	std::vector<std::string> values;
-	std::string text; // everything after the field name (used for paths, which may contain spaces)
-	std::string where;
-};
 
 /*!
 This class is written for diffmicro application.
@@ -183,11 +160,17 @@ class diffmicro_user_interface
 		std::vector<MY_REAL> time;
 
 		/*!
-		class initialization from file. The input entry must be store in diffrenet The file is made with a series of tags in char* format that sould be satisfaid.
-		After the tag a tab ("\t") character should be left to separate the entry value. Tags can be placed in any order
-		Returns true if the file is valid (the value of the tag "start" is in flg_start).
+		Reads and validates a configuration file (user.txt) with the format library (dmf_config.h: rules and messages),
+		then applies the --set overrides of cfg_overrides. The messages are written to std::cerr (errors also to
+		load_errors). On success the values, the image list (cropped to images_interval) and the output file names are
+		set, and a summary is printed on std::cout. Returns true if the configuration is valid (whether to run or to open
+		the GUI, flg_start, is decided by the caller).
 		*/
 		bool load(std::string file_ui);
+		/*!As load(), for a document already in memory (doc.name() is used in the messages).*/
+		bool load_document(const dmf::config_document &doc);
+		/*!The current values as a dmf::user_config (the values of the absent fields in load()).*/
+		dmf::user_config config_values() const;
 
 		/*!Field overrides from the command line (--set field=value), applied by load() after reading the file.
 		Cleared when the interactive configuration window takes over.*/
@@ -206,19 +189,11 @@ protected:
 
 private:
 
-	/*!
- This functions returns alla the files contained in path with extension ".dat" sorted in respect to the last number present in the file name
-	*/
-	bool prep_file_list(std::string path, std::vector<std::string > &list_file);
-
 
 	bool adjust_time_spacing(std::vector<std::string> &file_list, std::vector<MY_REAL> time_input, MY_REAL time_step, std::vector<bool> &flg_valid_image);
 
-	/*!The single validation of a configuration (called by load() once all the fields of the file and of --set are known):
-	form and range of every value, existence of the folders and files, consistency between the fields, then the derived
-	values (file list cropped to images_interval, number_of_averages, delay_max, output file names).
-	Every problem is reported with the field and the line (or "--set"); returns false if there is any.*/
-	bool validate_config(const std::string &file_ui, const std::map<std::string, diffmicro_cfg_field> &raw);
+	/*!messages of load() to std::cerr, errors to load_errors*/
+	void report_messages(const std::vector<dmf::message> &msgs);
 
 	void translate();
 

@@ -311,7 +311,6 @@ void run_configuration_window(std::string file_ui)
 {
 	ui_variable *var;
 	bool flg;
-	std::string file_check;
 
 	// --set overrides apply to the file given on the command line only, not to the values edited in the window
 	useri.cfg_overrides.clear();
@@ -330,13 +329,14 @@ void run_configuration_window(std::string file_ui)
 		config_window.gui_to_variables();
 
 		// all_setted() only checks the form of the values (e.g. a folder exists, not that it contains images).
-		// The values are checked with load() on a scratch copy, so that the user's file is written only with valid values.
-		file_check = file_ui + ".check.tmp";
-		flg = config_window.save(file_check) && useri.load(file_check);
-		std::remove(file_check.c_str());
+		// The values are checked with load() on the document that would be written (format library), so that the
+		// user's file is written only with valid values; messages name the lines of that document.
+		const dmf::config_document doc = config_window.document(file_ui);
+		flg = useri.load_document(doc);
 		if (true == flg)
 		{
-			config_window.save(file_ui);
+			if (false == doc.write_file(file_ui))
+				std::cerr << "error attempting to write : " << file_ui << std::endl;
 			break;
 		}
 
@@ -405,86 +405,61 @@ void diffmicro_config_window::gui_to_variables()
 }
 
 
-bool diffmicro_config_window::save(std::string filename)
+dmf::config_document diffmicro_config_window::document(const std::string &filename)
 {
 	bool flg;
-	std::string value;
-	std::fstream fout;
+	std::string value, value2;
 	ui_variable *var;
-	if (0 == filename.size()) filename = "user.txt";
-	
-	fout.open(filename.c_str(), std::ios::out);
+	std::vector<dmf::message> msgs;
+	dmf::config_document doc;
 
-	if (!fout.good()) return false;
+	// the lines of the existing file are kept (comments, unknown fields); a new file gets the standard layout
+	if (false == doc.read_file(filename, msgs)) doc = dmf::config_document::from_config(dmf::user_config(), filename);
+	doc.set_name(filename);
+	auto flag = [](bool b) { return std::string(b ? "1" : "0"); };
 
 	var = get_variable(PATH_IMAGES); var->control->get_value(&value);
-	fout << "path_images\t" << value << std::endl;
+	doc.set("path_images", value);
 	var = get_variable(FIRST_IMAGE); var->control->get_value(&value);
-	fout << "images_interval\t" << value;
-	var = get_variable(LAST_IMAGE); var->control->get_value(&value);
-	fout << "\t" << value << std::endl;
-	/*flg = get_bool(FLG_TIME_FILENAME);
-	fout << "useri.flg_time_file\t";
-	if (true == flg) fout << "1" << std::endl;
-	else             fout << "0" << std::endl;
-	value = get_string(TIME_FILENAME);
-	if(0 != value.size()) fout << "file_times\t" << value << std::endl;
-	fout << "time_step\t" << get_int(TIME_STEP) << std::endl;*/
+	var = get_variable(LAST_IMAGE); var->control->get_value(&value2);
+	doc.set("images_interval", value + "\t" + value2);
+	doc.set("flg_file_valid_image", flag(get_bool(FLG_VALID_IMAGE_FILENAME)));
 	value = get_string(VALID_IMAGE_FILENAME);
-	fout << "flg_file_valid_image\t" << get_bool(FLG_VALID_IMAGE_FILENAME) << std::endl;
-	if (0 != value.size()) fout << "useri.file_valid_images\t" <<value << std::endl;
+	if (0 != value.size()) doc.set("file_valid_images", value);
+	else                   doc.remove("file_valid_images");
 	var = get_variable(N_PW_AVERAGES); var->control->get_value(&value);
-	fout << "number_of_averages\t" << value << std::endl;
+	doc.set("number_of_averages", value);
 	var = get_variable(DIST_MAX); var->control->get_value(&value);
-	fout << "delay_max\t" << value << std::endl;
+	doc.set("delay_max", value);
 	var = get_variable(FREQUENCY_MAX); var->control->get_value(&value);
-	fout << "useri.frequency_max\t" << value << std::endl;
+	doc.set("frequency_max", value);
 	var = get_variable(PATH_POWER_SPECTRA); var->control->get_value(&value);
-	fout << "path_output\t" << value << std::endl;
+	doc.set("path_output", value);
 	// no GUI control for this option: the value read by load() (default true) is written back
-	fout << "flg_write_images_average\t";
-	if (true == useri.flg_write_images_avg) fout << "1" << std::endl;
-	else                              fout << "0" << std::endl;
+	doc.set("flg_write_images_average", flag(useri.flg_write_images_avg));
 	var = get_variable(FLG_WRITE_POWER_SPECTRA); var->control->get_value(&flg);
-	fout << "useri.flg_write_power_spectra\t";
-	if (true == flg) fout << "1" << std::endl;
-	else             fout << "0" << std::endl;
+	doc.set("flg_write_power_spectra", flag(flg));
 	var = get_variable(FLG_WRITE_AZIMUTHAL_AVG); var->control->get_value(&flg);
-	fout << "flg_write_azimuthal_averages\t";
-	if (true == flg) fout << "1" << std::endl;
-	else             fout << "0" << std::endl;
+	doc.set("flg_write_azimuthal_averages", flag(flg));
 	var = get_variable(EXECUTION_MODE); var->control->get_value(&flg);
-	fout << "# to specify EXECUTION MODE 1 ---> FIFO , 0----> Time correlation" << std::endl;
-	fout << "EXECUTION_MODE\t";
-	if (true == flg) fout << "1" << std::endl;
-	else             fout << "0" << std::endl;
+	doc.set("EXECUTION_MODE", flag(flg));
 	var = get_variable(HARDWARE_SELECTION); var->control->get_value(&flg);
-	fout << "# to specify EXECUTION MODE 1 ---> CPU , 0----> GPU" << std::endl;
-	fout << "HARDWARE_SELECTION\t";
-	if (true == flg) fout << "1" << std::endl;
-	else             fout << "0" << std::endl;
-
-	
-
+	doc.set("HARDWARE_SELECTION", flag(flg));
 	var = get_variable(NUMBER_THREAD_GPU); var->control->get_value(&value);
-	fout << "NUMBER_THREAD_GPU\t" << value << std::endl;
+	doc.set("NUMBER_THREAD_GPU", value);
 	var = get_variable(NUMBER_THREAD_CPU); var->control->get_value(&value);
-	fout << "NUMBER_THREAD_CPU\t" << value << std::endl;
+	doc.set("NUMBER_THREAD_CPU", value);
 	var = get_variable(RAM_CPU); var->control->get_value(&value);
-	fout << "RAM_CPU\t" << value << std::endl;;
-
+	doc.set("RAM_CPU", value);
 	var = get_variable(GRAPH_MODE); var->control->get_value(&flg);
-	fout << "# to show graph 1 ---> show the graph, 0----> don't show" << std::endl;
-	fout << "GRAPH_MODE\t";
-	if (true == flg) fout << "1" << std::endl;
-	else             fout << "0" << std::endl;
-
+	doc.set("GRAPH_MODE", flag(flg));
 	var = get_variable(FLG_START); var->control->get_value(&flg);
-	fout << "# if (start==1) the graphical user interface will not be opened" << std::endl;
-	fout << "start\t";
-	if (true == flg) fout << "1" << std::endl;
-	else             fout << "0" << std::endl;
+	doc.set("start", flag(flg));
+	return doc;
+}
 
-	fout.close();
-	return true;
+bool diffmicro_config_window::save(std::string filename)
+{
+	if (0 == filename.size()) filename = "user.txt";
+	return document(filename).write_file(filename);
 }

@@ -206,7 +206,10 @@ public:
 	/*!controls of the configuration window (empty until init_gui() is called)*/
 	std::list<ui_variable*> option;
 
-	/*!writes the values of the configuration window to file*/
+	/*!The configuration file with the values of the window: the lines of filename if it can be read (comments and
+	unknown fields kept), the standard layout otherwise (format library, dmf_config.h).*/
+	dmf::config_document document(const std::string &filename);
+	/*!writes the values of the configuration window to file (document(filename))*/
 	bool save(std::string filename = "");
 
 	static int keyboard_refresh(int key);
