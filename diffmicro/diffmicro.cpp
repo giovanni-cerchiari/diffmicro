@@ -98,7 +98,8 @@ static void stop_file_watch(const std::string &path)
 		for (;;)
 		{
 			std::error_code ec;
-			if (std::filesystem::exists(std::filesystem::u8path(path), ec)) { s_stop_flag.store(true); return; }
+			// the narrow argv encoding (Windows: the ANSI code page) is the one std::filesystem::path assumes
+			if (std::filesystem::exists(std::filesystem::path(path), ec)) { s_stop_flag.store(true); return; }
 			std::this_thread::sleep_for(std::chrono::milliseconds(stop_file_poll_ms));
 		}
 	}).detach();
