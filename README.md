@@ -19,7 +19,8 @@ The second algorithm is called "time correlation" and it is described in this ar
 **External dependencies and installation**
 This program is using the following external libraries.
 * The Fast Fourier transfer package FFTW version 3.3.3 which can be found at this address: http://fftw.org/download.html.
-* OpenCV - 3.0.0 for graphical interfaces purposes such as input panel or showing graphs, which can be found at this address https://opencv.org/releases/.
+* OpenCV (3 or 4; modules core, imgproc, imgcodecs) to read the images, which can be found at this address https://opencv.org/releases/.
+* Qt 6 (Widgets, PrintSupport, Svg) for the graphical interface `diffmicro-gui` and the figure library `qtfigure` (optional).
 * CUDA toolkit version 10.2 (visit https://developer.nvidia.com/cuda-10.2-download-archive)
 * file "dirent.h" (Copyright (C) 2006 Toni Ronkko) which is already included in the repository.
 External dependencies dlls should be placed either in the working directory of the program or in "C:\Windows\System32".
@@ -54,7 +55,7 @@ Targets:
   `diffmicro/format/dmf_outputs.h`). Plain C++17, it needs no CUDA, FFTW or OpenCV: programs that prepare
   configurations or read results can link it alone.
 * `diffmicro_core` (static library): the computation (CPU and GPU paths, FFTs, azimuthal averages, image loading,
-  progress / stop / output files). It contains no `main()` and no OpenCV GUI code. Its API for programs is the engine
+  progress / stop / output files). It contains no `main()` and opens no window. Its API for programs is the engine
   `dm::engine` (`diffmicro/diffmicro_engine.h`, standard C++ + `dmf` only): configure a run from a `user.txt`, a
   `dmf::config_document` or a `dmf::user_config` (same validation and messages as the program), run it (blocking) with
   callbacks for the text output, `@progress` / `@result` / `@error` / `@done`, and live views
@@ -63,9 +64,8 @@ Targets:
   Everything a run uses lives in its run context (`dm_context`, `diffmicro/diffmicro_context.h`), created for the run and
   released after it: two runs in one process give the same files. One run at a time per process (CUDA / FFTW; a second
   concurrent `run()` returns 2 at once). Thread model and crash isolation are described in the header.
-* `diffmicro`: the command-line program (`diffmicro/diffmicro.cpp` + the libraries; with the OpenCV GUI option also
-  the old configuration window and the `GRAPH_MODE` displays). It parses the arguments, builds the run context (its
-  SIGINT / SIGTERM handlers set the run's stop flag) and calls `dm::engine::run`.
+* `diffmicro`: the command-line program (`diffmicro/diffmicro.cpp` + the libraries). It opens no window. It parses the
+  arguments, builds the run context (its SIGINT / SIGTERM handlers set the run's stop flag) and calls `dm::engine::run`.
 * `qtfigure` (static library, `qtfigure/`): Qt 6 figure library built on QCustomPlot (`third_party/qcustomplot`), the
   successor of the OpenCV display library `display_opencv/`, with its demo `qtfigure_demo` and tests. Independent of the
   rest of diffmicro (no CUDA, FFTW, OpenCV); see `qtfigure/README.md`.
@@ -76,14 +76,7 @@ Targets:
   computer without a GPU (runs then use the diffmicro program as a separate process).
 
 Options:
-* `-DDIFFMICRO_WITH_OPENCV_GUI=OFF` builds a command-line-only program that does not need OpenCV highgui (servers, clusters,
-  machines without a display); default ON.
 * `-DDIFFMICRO_WITH_MATLAB=ON`: final plot through the MATLAB engine (optional).
-* `-DDIFFMICRO_BUILD_DEMOS=ON`: the old development programs of the source tree that still compile
-  (`timeavg_by_correlation_demo.cpp`, `display_opencv/prova_opencv.cpp`) as separate programs; default OFF. The others
-  (`test_Cpu_Gpu.cpp`, `cpu_gpu_load_next.cpp`, `memory_managment_timeseries_demo.cpp`, `timeavg_correlation_gpu.cpp`,
-  `Test_CPUvsGPU.cpp`, `test_img_to_dev.cpp`) were written on the former global state of the computation or on functions
-  that no longer exist, and are not built.
 * `-DDIFFMICRO_BUILD_QTFIGURE=ON/OFF`: the qtfigure library, `qtfigure_demo` and its tests; default ON when Qt 6
   (Widgets, PrintSupport, Svg; conda-forge package `qt6-main`) is found. The qtfigure tests run offscreen.
 * `-DDIFFMICRO_BUILD_GUI=ON/OFF`: `diffmicro-gui` and its tests; default ON when Qt 6 is found (needs qtfigure).
@@ -97,7 +90,20 @@ Options:
   (`tests/cuda_faults/`) in the FIFO GPU and legacy time-correlation GPU paths must end the run with exit code 2 and
   remove its temporary files (skipped without a usable GPU); `engine_*`: the engine API without the program (several
   runs of different configurations in one process byte-identical to the program's outputs, live views equal to the
-  output files, stop, one run at a time, invalid configuration; `tests/engine/test_engine.cpp`).
+  output files, stop, one run at a time, invalid configuration; `tests/engine/test_engine.cpp`); `cli_legacy_gui`: the
+  messages and exit codes of the requests for the removed windows (no file, `--gui`, `start 0`, `GRAPH_MODE 1`).
+  The old development programs `test_Cpu_Gpu.cpp`, `cpu_gpu_load_next.cpp`, `Test_CPUvsGPU.cpp`, `test_img_to_dev.cpp`
+  are not built: they were written on the former global state of the computation or on functions that no longer exist.
+
+**The OpenCV interface of earlier versions (removed)**
+Up to commit `10b2d22` (2026-12-14) the program contained an interface written with OpenCV highgui: the figure library
+`diffmicro/display_opencv/` (G. Cerchiari), the configuration window (opened by `diffmicro` without a file, with `--gui`
+or with `start 0` in the file) and the `GRAPH_MODE 1` graph windows during the run (CMake option
+`DIFFMICRO_WITH_OPENCV_GUI`). They were replaced by `diffmicro-gui` (configuration form, image browser, Live page with
+the same graphs) and the figure library `qtfigure` (old -> new mapping in `qtfigure/README.md`), and removed with
+the demo programs built on them. The code is in the git history: `git show 10b2d22:diffmicro/display_opencv/figure_opencv.h`,
+or `git archive 10b2d22 | tar -x -C <folder>` for the whole tree of that version. The command-line program now needs
+only the OpenCV modules core, imgproc and imgcodecs.
 
 Source documentation (Doxygen): `cmake --build build --target doc` writes `build/doc/html/index.html` (sources of
 `diffmicro/`, `gui/src/`, `qtfigure/src/`, settings from the `Doxyfile` of the repository; needs `doxygen`, e.g.
@@ -111,7 +117,6 @@ batched real-to-complex FFTs, and azimuthal averages computed on the GPU without
 Set `DIFFMICRO_LEGACY_TIMECORR=1` to run the original implementation (e.g. for comparisons).
 `DIFFMICRO_TC_GROUP_FREQS=n` limits the wavevectors kept on the GPU at once (testing of the multi-group path).
 The number of image decoding threads is `NUMBER_THREAD_CPU`.
-On Linux the screen size used to place the windows is read from the environment variables `DIFFMICRO_SCREEN_WIDTH` and `DIFFMICRO_SCREEN_HEIGHT` (default 1920x1080).
 
 **Qt interface (diffmicro-gui)**
 `diffmicro-gui [user.txt] [--results <output folder>] [--diffmicro <executable>]` prepares configurations, shows the
@@ -119,8 +124,9 @@ images, runs diffmicro and shows the results. The command line and `user.txt` st
 file and runs the same computation, either in its own process (execution "in this program (live views)", builds with
 `DIFFMICRO_GUI_INPROCESS`, the default there) or as a separate process (`diffmicro --progress --no-wait user.txt`, on this
 computer or a remote one).
-* Configuration: one field per line of `user.txt`, grouped (input, range, analysis, output, hardware, old OpenCV
-  interface). The validation is the one of diffmicro (`dmf::validate_config`): the messages next to the fields and in the
+* Configuration: one field per line of `user.txt`, grouped (input, range, analysis, output, hardware, legacy fields).
+  Legacy fields: `GRAPH_MODE 1` brings the Live page to the front when a run in this program starts (the live views are
+  shown for every such run); `start` is kept for runs started by hand (runs from the GUI use `--set start=1`). The validation is the one of diffmicro (`dmf::validate_config`): the messages next to the fields and in the
   list are the ones `diffmicro --check` prints; "Check with diffmicro" runs `diffmicro --check` itself. Derived values
   (images after `images_interval`, image size, effective `number_of_averages` / `delay_max`, output files) are shown.
   Open / Save / Save as keep comments and unknown fields; an unchanged file is written back byte for byte.
@@ -222,16 +228,19 @@ The program outputs the structure function $`d(m)`$ and their azimuthal average 
 A log file is created after execution of the program which contains some informations on the run, for example execution time, etc ... .
 
 **Usage**
-The program needs a user_interface "option.txt" input file to initialize the starting parameters. The file should be sent to the program as argv. Do not use spaces in the path. If run without the file, a graphical user interface will help creating it. The GUI creates the file, which is then reloaded to start the computation. By using the argv option, the program can be run via matlab or a bash file. A sample of matlab code is uploaded in the repository.
+The program needs a configuration file (`user.txt`, see `diffmicro/user.txt` and `diffmicro/format/dmf_config.h`) given on
+the command line: `diffmicro user.txt`. It can be prepared with `diffmicro-gui` (or any text editor), and the program can be
+run from scripts, MATLAB, Python, a cluster queue. Do not use spaces in the paths.
 
 `diffmicro user.txt` with a valid file containing `start 1` runs without opening any window and without waiting for the user,
 also on a machine without a display; an invalid file stops the program with an error (exit code 1) and is not modified.
-Windows are opened only on request: the configuration window when the program is started without a file, with `--gui`
-(`diffmicro --gui user.txt` opens it preloaded with the file), or when the file contains `start 0`; graphs during the
-computation only with `GRAPH_MODE 1` in the file. If windows are requested but cannot be opened (no display, or a build
-with `DIFFMICRO_WITH_OPENCV_GUI=OFF`) the program prints the reason and exits with code 1. `diffmicro --help` lists the options.
-`GRAPH_MODE 1` is the exception: when the graphs cannot be shown the program prints a warning and runs without them. The same
-views are shown live by `diffmicro-gui` for runs in its own process (Live page), without `GRAPH_MODE`.
+The program opens no window. The requests that opened the OpenCV windows of earlier versions are answered with a message
+pointing to `diffmicro-gui` and exit code 1 (`@error` and `@done status=invalid` with `--progress`): `diffmicro` without a
+configuration file, `diffmicro --gui [user.txt]`, a file with `start 0` (write `start 1`, or add `--set start=1`, to run it
+with the program; `diffmicro-gui user.txt` opens it in the GUI). `GRAPH_MODE 1` (graphs during the run) prints a warning
+("graphs are shown live by diffmicro-gui (run it in this program)") and the run proceeds without graphs, with the same
+outputs. Both fields are still read and written, so older files stay valid (`--check` adds a note for each).
+`diffmicro --help` lists the options.
 
 Command-line options (`diffmicro --help`):
 
@@ -241,14 +250,14 @@ Command-line options (`diffmicro --help`):
 * `--set field=value` replaces a field of the file for this run, without modifying the file (repeatable,
   e.g. `--set delay_max=500 --set images_interval=1,100`).
 * `--progress` writes machine-readable lines on the standard output, for programs that drive diffmicro (see below).
-* `--no-wait` never waits for a key at the end (runs with a configuration file never wait in any case).
+* `--no-wait` is accepted for compatibility (the program never waits for a key).
 * `--version` prints the version (`git describe` of the sources at build time), `--help` the usage.
 
 The values of `user.txt` are checked before the run: every field must have the expected form and range (whole numbers
 written with digits only, flags 0 or 1, `frequency_max` >= 1, thread numbers >= 1, existing folders, ...).
 Each problem is reported with the field name and the line; the run does not start (exit code 1).
 The rules are listed in `diffmicro/format/dmf_config.h` (`dmf::validate_config`, the single implementation used by the
-runs, `--check` and the configuration windows).
+runs, `--check` and diffmicro-gui).
 
 Exit codes: 0 ok, 1 invalid configuration or command line, 2 runtime error (CUDA, memory allocation, reading or
 writing files), 3 stopped by the user.

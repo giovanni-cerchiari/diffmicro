@@ -5,6 +5,11 @@ It keeps the API shape of the OpenCV library (figures by name / id, `bind` of ex
 `setscale`, `y_flip`, `plot(scatter)`, `show`, `save_display`, `waitkeyboard`, ...), so that the GRAPH_MODE displays of
 diffmicro (`diffmicro_display_opencv.cpp`) map almost line by line (table below).
 
+The OpenCV library, the configuration window and the GRAPH_MODE windows of diffmicro were removed from the repository
+in Phase 3c of the GUI plan (2026-12-14): qtfigure and diffmicro-gui replace them. The tables below keep the mapping
+from the old names. The old code is in the git history, last in commit `10b2d22`, e.g.
+`git show 10b2d22:diffmicro/display_opencv/figure_opencv.h`, or `git archive 10b2d22 diffmicro/display_opencv | tar -x`.
+
 - Built on [QCustomPlot](../third_party/qcustomplot) 2.1.1 (vendored, GPL v3): colour maps for images, curves, axes,
   legend, zoom / pan, log axes, PNG / PDF export. qtfigure adds the contrast panel, ROIs, ROI list, analysis plug-ins,
   frame player, figure registry, keyboard and mouse handling of the OpenCV library, SVG export.
@@ -165,8 +170,11 @@ pw_dist_text->text = sstr.str(); pw_window->show();        pw_dist_text->text = 
 
 ## Feature parity with display_opencv
 
-Status: **done**, **partial** (what differs), **not done** (why). Inventory made from all files of `display_opencv/`
-and `diffmicro_display_opencv.cpp`; every row of the parity table of the GUI plan is covered.
+Status: **done**, **partial** (what differs), **not done** (why), **replaced** (the old feature was removed in Phase 3c and
+the right column is its successor). Inventory made from all files of `display_opencv/` and `diffmicro_display_opencv.cpp`;
+every row of the parity table of the GUI plan is covered. Since Phase 3c the whole OpenCV library is **replaced**: every
+"done" / "partial" row below is the successor of a feature that no longer exists in the repository; the left column
+names the old code (commit `10b2d22`).
 
 | Feature (OpenCV file) | Status | qtfigure |
 |---|---|---|
@@ -218,9 +226,9 @@ and `diffmicro_display_opencv.cpp`; every row of the parity table of the GUI pla
 | volume_movie: play a 3-D stack | done | frame player: slider, play / pause, frame rate, loop; non blocking; frames from memory or loaded on demand |
 | analysis_opencv (integrator, averager, angular averager: declared, not written) | done | plug-in hook + built-ins averager, integrator, angular average, histogram |
 | Buttons, trackbars, text box widgets drawn with OpenCV (button_opencv, trackbar_opencv, single_value_trackbar, textbox_opencv, control_opencv, window_control_opencv) | done | replaced by Qt widgets (toolbar, contrast panel); no own widget classes |
-| Configuration window (configure_gui_opencv, diffmicro_config_window) | done (outside qtfigure) | `diffmicro-gui` (`gui/`): configuration form with every field, validation messages of diffmicro, image browser, runs, results |
-| GRAPH_MODE displays of diffmicro (read image + histogram, power spectrum + "dist", execution map, radial LUT, azimuthal average, average counter, image means) | done in diffmicro-gui (in-process runs) | the Live page of `diffmicro-gui` (`gui/src/dmgui_inprocess.*`, execution model (b)): the same eight views fed during the run through `post_image` / `notify_data_updated` from the engine's live hooks (`diffmicro/diffmicro_live.h`); the lag is in the view title instead of the "dist = " text. The OpenCV backend of `GRAPH_MODE 1` stays in the command-line program until Phase 3c |
-| prova_opencv.cpp test program | done | `qtfigure_demo` |
+| Configuration window (configure_gui_opencv, diffmicro_config_window, diffmicro_io_initialization / _allsetted; opened by `diffmicro` without a file, `--gui`, `start 0`) | replaced (outside qtfigure) | `diffmicro-gui [user.txt]` (`gui/`): configuration form with every field of the window (input folder, valid-image file, first / last image, maximum delay, number of averages, maximum frequency, output folder and files, mode, hardware, threads, memory, GRAPH_MODE, start; the window's "time file" / "time step" were already ignored by the loader), validation messages of diffmicro, image browser, runs, results. `diffmicro` without a file, with `--gui` or with `start 0` now prints a message naming diffmicro-gui and exits with code 1 |
+| GRAPH_MODE displays of diffmicro (read image + histogram, power spectrum + "dist", execution map, radial LUT, azimuthal average, average counter, image means) | replaced (diffmicro-gui, runs in its own process) | the Live page of `diffmicro-gui` (`gui/src/dmgui_inprocess.*`, execution model (b)): the same eight views fed during the run through `post_image` / `notify_data_updated` from the engine's live hooks (`diffmicro/diffmicro_live.h`); the lag is in the view title instead of the "dist = " text. `GRAPH_MODE 1` brings the Live page to the front when such a run starts. The command-line program, and diffmicro-gui's separate-process and remote runs, show no graphs: `GRAPH_MODE 1` gives a warning and the run proceeds (as the OpenCV build did without a display) |
+| prova_opencv.cpp test program | replaced | `qtfigure_demo` |
 
 ## Differences from the OpenCV library (deliberate)
 
