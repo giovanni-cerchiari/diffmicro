@@ -2,7 +2,8 @@
 This file is part of diffmicro-gui (diffmicro project), GNU GPL v3 or later (see LICENSE of the repository).
 dmgui_backend.h: how a diffmicro process is started and stopped. The GUI talks only to the abstract run_backend:
 version 1 has the local backend (QProcess); a remote backend (ssh, Phase 2.5 of the GUI plan) implements the same
-interface (start = "ssh host diffmicro ...", lines = the ssh output, request_stop = remote kill of the process id).
+interface (ssh_backend, dmgui_ssh_backend.h: detached remote run, lines = the remote log followed over ssh,
+request_stop = remote kill of the process id).
 */
 #ifndef DMGUI_BACKEND_H
 #define DMGUI_BACKEND_H
@@ -12,6 +13,8 @@ interface (start = "ssh host diffmicro ...", lines = the ssh output, request_sto
 #include <QString>
 #include <QStringList>
 
+#include "dmgui_progress.h"
+
 namespace dmgui {
 
 /*!What to start.*/
@@ -19,9 +22,13 @@ struct run_request
 {
 	/*!the diffmicro executable (local path, or the path on the remote host)*/
 	QString program;
+	/*!arguments; the last one is the configuration file (a remote backend copies it to the other computer)*/
 	QStringList arguments;
 	/*!working directory of the process ("" = the GUI's): relative paths of user.txt are resolved there*/
 	QString working_dir;
+	/*!for the record of a remote run: FIFO (expected stages), output folder and base name of the outputs*/
+	bool fifo = true;
+	QString output_folder, output_base;
 };
 
 /*!A way to run diffmicro. One process at a time. Every signal is emitted in the GUI thread.
@@ -44,6 +51,13 @@ public:
 	virtual bool running() const = 0;
 	/*!process id (0 if none)*/
 	virtual qint64 process_id() const = 0;
+	/*!false for a backend running diffmicro on another computer (the program path is then not checked here)*/
+	virtual bool is_local() const { return true; }
+	/*!Follows a run started earlier (remote runs: re-attach). false if not supported / unknown run.*/
+	virtual bool attach(const QString &run_id) { Q_UNUSED(run_id); return false; }
+	/*!After finished: a status that replaces the one from the exit code (remote: connection failed / lost),
+	NOT_STARTED if none; note: the explanation.*/
+	virtual run_status override_status(QString &note) const { note.clear(); return run_status::NOT_STARTED; }
 
 signals:
 	void started();

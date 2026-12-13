@@ -118,6 +118,8 @@ QString run_status_text(run_status s)
 	case run_status::KILLED: return "killed";
 	case run_status::FAILED_TO_START: return "failed to start";
 	case run_status::UNKNOWN_EXIT: return "unexpected exit code";
+	case run_status::CONNECTION_FAILED: return "connection failed";
+	case run_status::CONNECTION_LOST: return "connection lost (the remote run goes on)";
 	}
 	return "";
 }

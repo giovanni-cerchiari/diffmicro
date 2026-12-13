@@ -3,8 +3,11 @@ This file is part of diffmicro-gui (diffmicro project), GNU GPL v3 or later (see
 */
 #include "dmgui_run.h"
 #include "dmgui_config.h"
+#include "dmgui_ssh_backend.h"
 
 #include <QCheckBox>
+#include <QComboBox>
+#include <QSettings>
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
@@ -77,11 +80,12 @@ QStringList run_controller::run_arguments(const QString &config_file, bool force
 	return a;
 }
 
-bool run_controller::start_job(job j, const QString &program, const QStringList &args, const QString &working_dir, QString &error)
+bool run_controller::start_job(job j, const QString &program, const QStringList &args, const QString &working_dir, QString &error,
+	const QString &attach_id)
 {
 	if (busy()) { error = "a run is in progress"; return false; }
 	const QFileInfo fi(program);
-	if (program.isEmpty() || !fi.exists() || !fi.isExecutable() || fi.isDir())
+	if (m_backend->is_local() && (program.isEmpty() || !fi.exists() || !fi.isExecutable() || fi.isDir()))
 	{
 		error = program.isEmpty() ? QString("no diffmicro executable chosen") : ("not an executable: " + program);
 		return false;
@@ -101,11 +105,14 @@ bool run_controller::start_job(job j, const QString &program, const QStringList 
 	req.program = program;
 	req.arguments = args;
 	req.working_dir = working_dir;
-	if (!m_backend->start(req))
+	req.fifo = m_fifo;
+	req.output_folder = m_out_folder;
+	req.output_base = m_out_base;
+	if (!(attach_id.isEmpty() ? m_backend->start(req) : m_backend->attach(attach_id)))
 	{
 		m_job = job::NONE;
 		m_status = run_status::FAILED_TO_START;
-		error = "the backend is busy";
+		error = attach_id.isEmpty() ? QString("the backend is busy") : ("cannot attach to the run " + attach_id);
 		return false;
 	}
 	emit started();
@@ -118,7 +125,16 @@ bool run_controller::start_run(const QString &program, const QString &config_fil
 {
 	if (busy()) { error = "a run is in progress"; return false; }
 	m_progress.reset(expected_stages(fifo));
+	m_fifo = fifo;
 	return start_job(job::RUN, program, run_arguments(config_file, force_start), working_dir, error);
+}
+
+bool run_controller::attach_run(const QString &run_id, bool fifo, QString &error)
+{
+	if (busy()) { error = "a run is in progress"; return false; }
+	m_progress.reset(expected_stages(fifo));
+	m_fifo = fifo;
+	return start_job(job::RUN, QString(), QStringList(), QString(), error, run_id);
 }
 
 bool run_controller::start_check(const QString &program, const QString &config_file, const QString &working_dir, QString &error)
@@ -149,6 +165,13 @@ void run_controller::on_finished(int code, bool normal_exit)
 	}
 	else
 		m_status = final_status(code, normal_exit, m_progress.done_status(), m_killed, &m_note);
+	QString bnote;
+	const run_status bs = m_backend->override_status(bnote);
+	if (bs != run_status::NOT_STARTED)
+	{
+		m_status = bs;
+		m_note = bnote;
+	}
 	m_last_job = m_job;
 	m_job = job::NONE;
 	emit progress_changed();
@@ -182,19 +205,53 @@ run_panel::run_panel(config_model *model, config_form *form, QWidget *parent)
 	m_ctrl = new run_controller(this);
 	QVBoxLayout *lay = new QVBoxLayout(this);
 
-	QGroupBox *gp = new QGroupBox("diffmicro executable", this);
+	QGroupBox *gp = new QGroupBox("Where diffmicro runs", this);
 	QGridLayout *gpl = new QGridLayout(gp);
-	m_exe = new QLineEdit(gp);
+	QHBoxLayout *hostrow = new QHBoxLayout;
+	hostrow->addWidget(new QLabel("computer", gp));
+	m_host = new QComboBox(gp);
+	m_host->setMinimumWidth(260);
+	m_host->setToolTip("this computer, or a remote computer reached with ssh (profiles: Settings > Remote computers)");
+	hostrow->addWidget(m_host);
+	QPushButton *profiles = new QPushButton("Profiles...", gp);
+	profiles->setToolTip("remote computers: host, user, key, remote diffmicro, remote work folder");
+	m_test = new QPushButton("Test connection", gp);
+	m_test->setToolTip("ssh <host> <remote diffmicro> --version (keys only: never asks for a password)");
+	QPushButton *runs = new QPushButton("Remote runs...", gp);
+	runs->setToolTip("runs started on remote computers: state, re-attach, copy of the results");
+	hostrow->addWidget(profiles);
+	hostrow->addWidget(m_test);
+	hostrow->addWidget(runs);
+	hostrow->addStretch(1);
+	gpl->addLayout(hostrow, 0, 0, 1, 3);
+	m_local_row = new QWidget(gp);
+	QHBoxLayout *lr = new QHBoxLayout(m_local_row);
+	lr->setContentsMargins(0, 0, 0, 0);
+	m_exe = new QLineEdit(m_local_row);
 	m_exe->setPlaceholderText("path of the diffmicro program (default: next to diffmicro-gui, else on PATH)");
-	QPushButton *browse = new QPushButton("...", gp);
+	QPushButton *browse = new QPushButton("...", m_local_row);
 	browse->setMaximumWidth(34);
-	QPushButton *def = new QPushButton("default", gp);
+	QPushButton *def = new QPushButton("default", m_local_row);
+	lr->addWidget(new QLabel("executable", m_local_row));
+	lr->addWidget(m_exe, 1);
+	lr->addWidget(browse);
+	lr->addWidget(def);
+	gpl->addWidget(m_local_row, 1, 0, 1, 3);
+	m_remote_label = new QLabel(gp);
+	m_remote_label->setWordWrap(true);
+	m_remote_label->setTextInteractionFlags(Qt::TextSelectableByMouse);
+	gpl->addWidget(m_remote_label, 2, 0, 1, 3);
 	m_version = new QLabel(gp);
-	gpl->addWidget(m_exe, 0, 0);
-	gpl->addWidget(browse, 0, 1);
-	gpl->addWidget(def, 0, 2);
-	gpl->addWidget(m_version, 1, 0, 1, 3);
+	m_version->setWordWrap(true);
+	m_version->setTextInteractionFlags(Qt::TextSelectableByMouse);
+	gpl->addWidget(m_version, 3, 0, 1, 3);
 	lay->addWidget(gp);
+	connect(profiles, &QPushButton::clicked, this, [this]() { emit profiles_requested(); });
+	connect(runs, &QPushButton::clicked, this, [this]() { emit remote_runs_requested(); });
+	connect(m_test, &QPushButton::clicked, this, [this]() { test_connection_now(); });
+	connect(m_host, QOverload<int>::of(&QComboBox::activated), this, [this](int k) {
+		if (!set_host(m_host->itemData(k).toString())) update_host_ui();
+	});
 
 	QHBoxLayout *buttons = new QHBoxLayout;
 	m_run = new QPushButton("Run", this);
@@ -206,9 +263,15 @@ run_panel::run_panel(config_model *model, config_form *form, QWidget *parent)
 	m_check->setToolTip("diffmicro --check: the program's own validation of the configuration (nothing is computed)");
 	m_open_results = new QCheckBox("open the results when the run ends", this);
 	m_open_results->setChecked(true);
+	m_copy = new QPushButton("Copy results...", this);
+	m_copy->setToolTip("copy the output files of the remote run into a local folder and open them in the Results page");
+	m_copy->setEnabled(false);
+	m_copy->hide();
+	connect(m_copy, &QPushButton::clicked, this, [this]() { if (!m_remote_run.isEmpty()) emit copy_results_requested(m_remote_run); });
 	buttons->addWidget(m_run);
 	buttons->addWidget(m_stop);
 	buttons->addWidget(m_check);
+	buttons->addWidget(m_copy);
 	buttons->addSpacing(16);
 	buttons->addWidget(m_open_results);
 	buttons->addStretch(1);
@@ -226,6 +289,11 @@ run_panel::run_panel(config_model *model, config_form *form, QWidget *parent)
 	m_cfg_label->setWordWrap(true);
 	m_cfg_label->setTextInteractionFlags(Qt::TextSelectableByMouse);
 	lay->addWidget(m_cfg_label);
+	m_notice = new QLabel(this);
+	m_notice->setWordWrap(true);
+	m_notice->setStyleSheet("color: #5a3d00;");
+	m_notice->hide();
+	lay->addWidget(m_notice);
 
 	QGroupBox *gb = new QGroupBox("Progress", this);
 	QGridLayout *gbl = new QGridLayout(gb);
@@ -305,6 +373,13 @@ run_panel::run_panel(config_model *model, config_form *form, QWidget *parent)
 		if (m_ctrl->exit_code() >= 0) text += QString(" (exit code %1)").arg(m_ctrl->exit_code());
 		if (!m_ctrl->status_note().isEmpty()) text += " - " + m_ctrl->status_note();
 		if (!check_job && s == run_status::STOPPED) text += " - temporary files removed, earlier results in the output folder unchanged";
+		const bool remote_run = !check_job && !m_ctrl->backend()->is_local();
+		if (remote_run)
+		{
+			if (ssh_backend *sb = qobject_cast<ssh_backend *>(m_ctrl->backend())) if (!sb->run_id().isEmpty()) m_remote_run = sb->run_id();
+			m_copy->setEnabled(s == run_status::OK && !m_remote_run.isEmpty());
+			if (s == run_status::OK) text += " - the results are on " + m_profile.host + ": \"Copy results...\" copies them here";
+		}
 		if (!check_job && !m_ctrl->progress().errors().isEmpty()) text += "\nerror: " + m_ctrl->progress().errors().join("; ");
 		const char *colour = (s == run_status::OK) ? "#207020" : (s == run_status::STOPPED ? "#9a5800" : "#b00020");
 		m_status->setText(text);
@@ -312,13 +387,14 @@ run_panel::run_panel(config_model *model, config_form *form, QWidget *parent)
 		append_log(QString("---- %1, %2 ----").arg(text.section('\n', 0, 0)).arg(QDateTime::currentDateTime().toString("yyyy-MM-dd hh:mm:ss")), colour);
 		update_buttons();
 		emit busy_changed(false);
-		if (!check_job && s == run_status::OK && m_open_results->isChecked() && !m_out_folder.isEmpty())
+		if (!check_job && !remote_run && s == run_status::OK && m_open_results->isChecked() && !m_out_folder.isEmpty())
 			emit results_ready(m_out_folder, m_out_base);
 	});
 	connect(m_model, &config_model::changed, this, [this]() { update_buttons(); });
 	connect(m_form, &config_form::validated, this, [this]() { update_buttons(); });
 
 	set_diffmicro_path(default_diffmicro_path());
+	reload_profiles();
 	update_progress();
 	update_buttons();
 }
@@ -339,6 +415,14 @@ void run_panel::set_diffmicro_path(const QString &p)
 
 void run_panel::update_version()
 {
+	if (m_remote)
+	{
+		if (!m_version_remote.isEmpty()) { m_version->setText(m_version_remote); return; }
+		const QString v = QSettings().value("remote_versions/" + m_profile.name).toString();
+		m_version->setText(v.isEmpty() ? QString("<i>connection not tested yet: Test connection</i>")
+		                               : ("<i>remote version at the last test: " + v.toHtmlEscaped() + "</i>"));
+		return;
+	}
 	const QString p = diffmicro_path();
 	if (p.isEmpty()) { m_version->setText("<span style='color:#b00020'>no diffmicro executable found: choose one</span>"); return; }
 	const QFileInfo fi(p);
@@ -408,7 +492,7 @@ bool run_panel::prepare(QString &config_file, QString &working_dir, bool &fifo, 
 	force_start = !(m_model->has("start") && m_model->value("start") == "1");
 	m_out_folder = QString::fromStdString(r.outputs.folder);
 	m_out_base = QString::fromStdString(r.outputs.base);
-	if (!QDir::isAbsolutePath(m_out_folder)) m_out_folder = QDir(working_dir).absoluteFilePath(m_out_folder);
+	if (!m_remote && !QDir::isAbsolutePath(m_out_folder)) m_out_folder = QDir(working_dir).absoluteFilePath(m_out_folder);
 	return true;
 }
 
@@ -418,11 +502,23 @@ bool run_panel::run()
 	QString cfg, wd, why;
 	bool fifo = true, force = false;
 	if (!prepare(cfg, wd, fifo, force, why)) { refuse(why); return false; }
-	if (!m_ctrl->start_run(diffmicro_path(), cfg, wd, fifo, force, why)) { refuse(why); return false; }
+	m_ctrl->set_run_outputs(m_out_folder, m_out_base);
+	const QString program = m_remote ? m_profile.diffmicro : diffmicro_path();
+	if (!m_ctrl->start_run(program, cfg, wd, fifo, force, why)) { refuse(why); return false; }
 	m_config_used = cfg;
 	m_lines.clear();
 	m_log->clear();
-	append_log("$ " + diffmicro_path() + " " + m_ctrl->arguments().join(' ') + "   (in " + wd + ")", "#404080");
+	if (m_remote)
+	{
+		QStringList a = m_ctrl->arguments();
+		a.removeLast();
+		append_log("$ ssh " + m_profile.destination() + " " + program + " " + a.join(' ') + " <run folder>/user.txt   (copy of " + cfg +
+			"; detached, in " + m_profile.work_folder + ")", "#404080");
+		m_copy->setEnabled(false);
+		if (ssh_backend *sb = qobject_cast<ssh_backend *>(m_ctrl->backend())) m_remote_run = sb->run_id();
+	}
+	else
+		append_log("$ " + diffmicro_path() + " " + m_ctrl->arguments().join(' ') + "   (in " + wd + ")", "#404080");
 	m_cfg_label->setText(cfg == m_model->path() ? ("configuration: " + cfg)
 		: ("configuration: unsaved changes, run from a copy: " + cfg + " (the file of the form is not changed)"));
 	m_status->setText("running ...");
@@ -445,11 +541,14 @@ bool run_panel::check()
 		cfg = m_tmp->filePath(m_model->has_file() ? QFileInfo(m_model->path()).fileName() : QString("user.txt"));
 		if (!m_tmp->isValid() || !m_model->write_copy(cfg, why)) { refuse(why.isEmpty() ? "cannot create a temporary folder" : why); return false; }
 	}
-	if (!m_ctrl->start_check(diffmicro_path(), cfg, wd, why)) { refuse(why); return false; }
+	if (!m_ctrl->start_check(m_remote ? m_profile.diffmicro : diffmicro_path(), cfg, wd, why)) { refuse(why); return false; }
 	m_config_used = cfg;
 	m_lines.clear();
 	m_log->clear();
-	append_log("$ " + diffmicro_path() + " " + m_ctrl->arguments().join(' ') + "   (in " + wd + ")", "#404080");
+	if (m_remote)
+		append_log("$ ssh " + m_profile.destination() + " " + m_profile.diffmicro + " --check <copy of " + cfg + ">   (in " + m_profile.work_folder + ")", "#404080");
+	else
+		append_log("$ " + diffmicro_path() + " " + m_ctrl->arguments().join(' ') + "   (in " + wd + ")", "#404080");
 	m_cfg_label->setText("configuration: " + cfg);
 	m_status->setText("checking ...");
 	m_status->setStyleSheet("");
@@ -463,7 +562,8 @@ void run_panel::stop()
 {
 	if (!m_ctrl->busy()) return;
 	m_ctrl->stop();
-	m_status->setText(QString("stopping ... (SIGTERM sent; killed after %1 s if still running)").arg(m_ctrl->stop_timeout() / 1000.0));
+	m_status->setText(QString("stopping ... (SIGTERM sent%1; killed after %2 s if still running)").arg(m_remote ? QString(" over ssh") : QString())
+		.arg(m_ctrl->stop_timeout() / 1000.0));
 	append_log("stop requested", "#9a5800");
 	update_buttons();
 }
@@ -497,6 +597,8 @@ void run_panel::update_buttons()
 	m_check->setEnabled(!busy);
 	m_stop->setEnabled(busy && !m_ctrl->stop_requested());
 	m_exe->setEnabled(!busy);
+	m_host->setEnabled(!busy);
+	m_test->setEnabled(!busy && m_remote);
 	if (!busy)
 	{
 		const bool ok = m_form->last_result().ok;
@@ -504,5 +606,125 @@ void run_panel::update_buttons()
 		                     : "the configuration is invalid: see the messages on the Configuration page");
 	}
 }
+
+//------------------------------------------------------------------------------------------------
+// host
+
+QString run_panel::host() const { return m_remote ? m_profile.name : QString(); }
+
+bool run_panel::set_host(const QString &name)
+{
+	if (m_ctrl->busy()) return false;
+	if (name.isEmpty())
+	{
+		if (m_remote) m_ctrl->set_backend(new local_backend);
+		m_remote = false;
+		m_profile = remote_profile();
+	}
+	else
+	{
+		remote_profile p;
+		if (!find_profile(name, p)) return false;
+		if (!m_remote || !(p == m_profile)) m_ctrl->set_backend(new ssh_backend(p));
+		m_remote = true;
+		m_profile = p;
+	}
+	m_version_remote.clear();
+	update_host_ui();
+	update_version();
+	emit host_changed(host());
+	return true;
+}
+
+void run_panel::reload_profiles()
+{
+	const QString cur = host();
+	m_host->clear();
+	m_host->addItem("this computer", QString());
+	for (const remote_profile &p : load_profiles()) m_host->addItem(p.name + "  (ssh " + p.destination() + ")", p.name);
+	remote_profile p;
+	if (m_remote && find_profile(cur, p))
+	{
+		if (!(p == m_profile) && !m_ctrl->busy()) set_host(cur);
+	}
+	else if (m_remote && !m_ctrl->busy()) set_host(QString());
+	update_host_ui();
+}
+
+void run_panel::update_host_ui()
+{
+	const int k = m_host->findData(host());
+	m_host->setCurrentIndex(k >= 0 ? k : 0);
+	m_local_row->setVisible(!m_remote);
+	m_remote_label->setVisible(m_remote);
+	m_test->setEnabled(m_remote && !m_ctrl->busy());
+	m_copy->setVisible(m_remote || !m_remote_run.isEmpty());
+	if (m_remote)
+		m_remote_label->setText("remote diffmicro: <b>" + m_profile.diffmicro.toHtmlEscaped() + "</b> on <b>" + m_profile.destination().toHtmlEscaped() +
+			"</b>" + (m_profile.port > 0 ? QString(" port %1").arg(m_profile.port) : QString()) + ", work folder " +
+			m_profile.work_folder.toHtmlEscaped() + " (ssh with keys only; the paths of the configuration are paths of that computer)");
+}
+
+bool run_panel::test_connection_now()
+{
+	if (!m_remote) return false;
+	m_version->setText("connecting to " + m_profile.destination().toHtmlEscaped() + " ...");
+	QString version, message;
+	const bool ok = test_connection(m_profile, version, message);
+	if (ok)
+	{
+		QSettings().setValue("remote_versions/" + m_profile.name, version);
+		m_version->setText("<span style='color:#207020'>connection OK - remote version: " + version.toHtmlEscaped() + "</span>");
+	}
+	else m_version->setText("<span style='color:#b00020'>connection test failed: " + message.toHtmlEscaped() + "</span>");
+	m_version_remote = m_version->text();
+	return ok;
+}
+
+QString run_panel::version_text() const { return m_version->text(); }
+
+bool run_panel::attach_remote(const QString &run_id)
+{
+	if (m_ctrl->busy()) { refuse("a run is in progress (one run at a time)"); return false; }
+	remote_run_record r;
+	if (!load_run_record(run_id, r)) { refuse("no remote run " + run_id); return false; }
+	// the profile of the run (as it was at its start)
+	remote_profile cur;
+	if (find_profile(r.profile.name, cur) && cur == r.profile) set_host(r.profile.name);
+	else
+	{
+		m_ctrl->set_backend(new ssh_backend(r.profile));
+		m_remote = true;
+		m_profile = r.profile;
+		update_host_ui();
+		update_version();
+		emit host_changed(host());
+	}
+	QString why;
+	if (!m_ctrl->attach_run(run_id, r.fifo, why)) { refuse(why); return false; }
+	m_remote_run = run_id;
+	m_out_folder = r.output_folder;
+	m_out_base = r.output_base;
+	m_config_used = r.config;
+	m_lines.clear();
+	m_log->clear();
+	append_log("$ (re-attach) ssh " + r.profile.destination() + ": run " + run_id + " in " + r.run_dir, "#404080");
+	m_cfg_label->setText("configuration: copy of " + r.config + " in " + r.run_dir);
+	m_status->setText("running (re-attached) ...");
+	m_status->setStyleSheet("");
+	m_copy->setEnabled(false);
+	m_tick->start();
+	update_buttons();
+	emit busy_changed(true);
+	return true;
+}
+
+void run_panel::set_notice(const QString &text)
+{
+	m_notice->setText(text);
+	m_notice->setVisible(!text.isEmpty());
+}
+
+QString run_panel::notice_text() const { return m_notice->text(); }
 
 } // namespace dmgui

@@ -6,6 +6,9 @@ This file is part of diffmicro-gui (diffmicro project), GNU GPL v3 or later (see
 #include "qtfigure.h"
 #include "dmf_config.h"
 
+#include <QCheckBox>
+#include <QCryptographicHash>
+#include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QHBoxLayout>
@@ -342,7 +345,16 @@ image_browser::image_browser(QWidget *parent) : QWidget(parent)
 	row->addWidget(set_last);
 	row->addSpacing(12);
 	row->addWidget(m_interval, 1);
+	m_fetch = new QPushButton("Fetch this frame", this);
+	m_fetch->setToolTip("copy the image shown from the remote computer (ssh) into the local cache and show it");
+	m_fetch_auto = new QCheckBox("fetch on each change", this);
+	m_fetch_auto->setToolTip("copy every frame shown from the remote computer (one ssh call per frame)");
+	m_fetch->hide();
+	m_fetch_auto->hide();
+	row->addWidget(m_fetch);
+	row->addWidget(m_fetch_auto);
 	lay->addLayout(row);
+	connect(m_fetch, &QPushButton::clicked, this, [this]() { fetch_current(); });
 
 	m_fig = new qtfigure::figure("image", 0, this);
 	m_fig->get_axes().xlabel = "x (pixel)";
@@ -441,7 +453,28 @@ void image_browser::show_file(int k)
 	m_spin->setValue(k + 1);
 	m_spin->blockSignals(false);
 	m_error.clear();
-	if (!read_image_file(m_files[k], m_image, m_error))
+	if (remote())
+	{
+		const QString local = cached_path(m_files[k]);
+		if (QFileInfo::exists(local)) show_image(local);
+		else if (m_fetch_auto->isChecked()) fetch_current();
+		else
+		{
+			m_error = "remote image on " + m_remote_label + ", not copied yet: \"Fetch this frame\" copies it (" + m_files[k] + ")";
+			m_values.clear();
+			m_fig->unbind();
+			m_fig->refresh();
+			update_labels();
+		}
+		return;
+	}
+	show_image(m_files[k]);
+}
+
+void image_browser::show_image(const QString &file)
+{
+	m_error.clear();
+	if (!read_image_file(file, m_image, m_error))
 	{
 		m_values.clear();
 		m_fig->unbind();
@@ -459,6 +492,49 @@ void image_browser::show_file(int k)
 		m_first_show = false;
 	}
 	update_labels();
+}
+
+void image_browser::set_remote(fetch_function fetch, const QString &cache_dir, const QString &label)
+{
+	m_fetch_fn = fetch;
+	m_cache_dir = cache_dir;
+	m_remote_label = label;
+	m_fetch->setVisible(remote());
+	m_fetch_auto->setVisible(remote());
+	m_values.clear();
+	m_files.clear();
+}
+
+void image_browser::set_fetch_on_change(bool on) { m_fetch_auto->setChecked(on); }
+
+QString image_browser::cached_path(const QString &remote_file) const
+{
+	const int slash = remote_file.lastIndexOf('/');
+	const QString dir = (slash >= 0) ? remote_file.left(slash) : QString();
+	const QString name = (slash >= 0) ? remote_file.mid(slash + 1) : remote_file;
+	const QString key = QString::fromLatin1(QCryptographicHash::hash((m_remote_label + "\n" + dir).toUtf8(), QCryptographicHash::Md5).toHex().left(16));
+	return QDir(m_cache_dir).filePath(key + "/" + name);
+}
+
+bool image_browser::fetch_current()
+{
+	if (!remote() || m_files.isEmpty()) return false;
+	const int k = current();
+	const QString local = cached_path(m_files[k]);
+	QString err;
+	m_fetch->setEnabled(false);
+	m_fetch->setText("fetching ...");
+	const bool ok = m_fetch_fn(m_files[k], local, err);
+	m_fetch->setText("Fetch this frame");
+	m_fetch->setEnabled(true);
+	if (!ok)
+	{
+		m_error = "cannot copy " + m_files[k] + " from " + m_remote_label + ": " + err;
+		update_labels();
+		return false;
+	}
+	if (current() == k) show_image(local);
+	return true;
 }
 
 QString image_browser::info_text() const

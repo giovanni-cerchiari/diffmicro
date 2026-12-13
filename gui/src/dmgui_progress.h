@@ -50,7 +50,9 @@ enum class run_status
 	STOPPED,         //!<exit code 3: stopped by the user (SIGTERM / SIGINT)
 	KILLED,          //!<ended by a signal (e.g. killed after the stop timeout): .part files may be left
 	FAILED_TO_START, //!<the program could not be started
-	UNKNOWN_EXIT     //!<any other exit code
+	UNKNOWN_EXIT,    //!<any other exit code
+	CONNECTION_FAILED, //!<remote run: ssh could not connect / log in, or the remote side refused (nothing started)
+	CONNECTION_LOST  //!<remote run: the connection was lost and could not be restored; the run goes on remotely (re-attach)
 };
 
 /*!Short text of a status ("ok", "invalid configuration", "runtime error", "stopped", ...).*/

@@ -12,6 +12,7 @@ slider with images_interval and the valid-image flags, preview in a qtfigure fig
 #include <QWidget>
 
 #include <cstdint>
+#include <functional>
 #include <vector>
 
 class QLabel;
@@ -120,6 +121,19 @@ public:
 	frame_strip *strip() const { return m_strip; }
 	QString info_text() const;
 
+	/*!Copies a remote file to a local path (false and error on failure).*/
+	using fetch_function = std::function<bool(const QString &remote, const QString &local, QString &error)>;
+	/*!Remote images (paths of another computer, listed over ssh): a frame is shown once copied into cache_dir, on
+	demand ("Fetch this frame") or at each frame change ("fetch on each change"). label: the computer, for the texts.
+	An empty fetch function: local files (default).*/
+	void set_remote(fetch_function fetch, const QString &cache_dir, const QString &label);
+	bool remote() const { return (bool)(m_fetch_fn); }
+	/*!local copy of a remote file in the cache folder*/
+	QString cached_path(const QString &remote_file) const;
+	/*!copies the file shown (remote) and shows it; false and the reason in info_text if it fails*/
+	bool fetch_current();
+	void set_fetch_on_change(bool on);
+
 signals:
 	/*!the user edited images_interval in the browser (1-based first, last)*/
 	void interval_edited(int first, int last);
@@ -141,6 +155,11 @@ private:
 	QTimer *m_timer = nullptr;
 	qtfigure::figure *m_fig = nullptr;
 	bool m_first_show = true;
+	fetch_function m_fetch_fn;
+	QString m_cache_dir, m_remote_label;
+	QPushButton *m_fetch = nullptr;
+	QCheckBox *m_fetch_auto = nullptr;
+	void show_image(const QString &local_file);
 };
 
 } // namespace dmgui

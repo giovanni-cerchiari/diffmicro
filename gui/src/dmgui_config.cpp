@@ -181,8 +181,41 @@ QString config_model::base_folder() const
 	return m_path.isEmpty() ? QDir::currentPath() : QFileInfo(m_path).absolutePath();
 }
 
+void config_model::set_remote(const QString &label)
+{
+	if (label == m_remote_label) return;
+	m_remote_label = label;
+	m_remote_files_path.clear();
+	m_remote_files.clear();
+	m_remote_files_known = false;
+	emit changed("#saved");   // validate again
+}
+
+void config_model::set_remote_files(const QString &path_images, const QStringList &files, bool known)
+{
+	m_remote_files_path = known ? path_images : QString();
+	m_remote_files.clear();
+	for (const QString &f : files) m_remote_files.push_back(ss(f));
+	m_remote_files_known = known;
+	emit changed("#saved");
+}
+
 dmf::validation_result config_model::validate() const
 {
+	if (remote())
+	{
+		// paths of the other computer: text only (diffmicro --check there is the reference)
+		std::vector<dmf::message> msgs;
+		dmf::field_map fields = dmf::parse_fields(m_doc, msgs);
+		dmf::validate_options o;
+		o.check_files = false;
+		o.separator = '/';
+		const bool known = m_remote_files_known && m_remote_files_path == value("path_images");
+		o.folder_files = known ? &m_remote_files : nullptr;
+		dmf::validation_result r = dmf::validate_config(fields, dmf::user_config(), o);
+		r.messages.insert(r.messages.begin(), msgs.begin(), msgs.end());
+		return r;
+	}
 	return in_folder(base_folder(), [this]() {
 		std::vector<dmf::message> msgs;
 		dmf::field_map fields = dmf::parse_fields(m_doc, msgs);
@@ -230,10 +263,15 @@ QString field_help(const QString &f)
 
 config_form::config_form(config_model *model, QWidget *parent) : QWidget(parent), m_model(model)
 {
-	QHBoxLayout *top = new QHBoxLayout(this);
+	QVBoxLayout *top = new QVBoxLayout(this);
 	top->setContentsMargins(4, 4, 4, 4);
+	m_remote_banner = new QLabel(this);
+	m_remote_banner->setWordWrap(true);
+	m_remote_banner->setStyleSheet("background: #fff4d6; color: #5a3d00; border: 1px solid #d9b44a; padding: 5px;");
+	m_remote_banner->hide();
+	top->addWidget(m_remote_banner);
 	QSplitter *split = new QSplitter(Qt::Horizontal, this);
-	top->addWidget(split);
+	top->addWidget(split, 1);
 
 	// ---- left: the fields, grouped
 	QScrollArea *scroll = new QScrollArea(split);
@@ -387,6 +425,7 @@ void config_form::add_line_field(QFormLayout *form, const QString &name, const Q
 		b->setMaximumWidth(34);
 		b->setToolTip(browse == 1 ? "choose a folder" : "choose a file");
 		h->addWidget(b);
+		m_browse_buttons << b;
 		connect(b, &QPushButton::clicked, this, [this, e, name, browse]() {
 			QString start = e->text().isEmpty() ? m_model->base_folder() : QDir(m_model->base_folder()).absoluteFilePath(e->text());
 			QString p = (browse == 1) ? QFileDialog::getExistingDirectory(this, name, start)
@@ -495,6 +534,27 @@ void config_form::add_interval_field(QFormLayout *form)
 	};
 	add_row(form, f, "images_interval", row);
 	m_fields.insert(f.name, f);
+}
+
+QString config_form::remote_banner_text() const
+{
+	if (!m_model->remote()) return QString();
+	return "Remote paths on " + m_model->remote_label() + ": path_images, path_output and file_valid_images are paths of that "
+		"computer (relative ones: from the remote work folder). Here they are checked as text only, the image files are "
+		"listed over ssh; \"Check with diffmicro\" (Run page) runs diffmicro --check there.";
+}
+
+void config_form::update_remote_mode()
+{
+	const bool remote = m_model->remote();
+	m_remote_banner->setText(remote_banner_text());
+	m_remote_banner->setVisible(remote);
+	for (QPushButton *b : m_browse_buttons)
+	{
+		b->setEnabled(!remote);
+		b->setToolTip(remote ? QString("remote paths: type the path of the other computer") : QString("choose a folder or file on this computer"));
+	}
+	validate_now();
 }
 
 void config_form::reload()
@@ -620,7 +680,8 @@ void config_form::validate_now()
 	const int n_warn = (int)(r.messages.size()) - n_err;
 	if (r.ok)
 	{
-		m_summary->setText(n_warn ? QString("Configuration valid, %1 warning(s)").arg(n_warn) : QString("Configuration valid"));
+		m_summary->setText((n_warn ? QString("Configuration valid, %1 warning(s)").arg(n_warn) : QString("Configuration valid")) +
+			(m_model->remote() ? QString(" (remote paths: checked as text here)") : QString()));
 		m_summary->setStyleSheet(n_warn ? WARNING_STYLE : "color: #207020;");
 	}
 	else
@@ -639,7 +700,7 @@ void config_form::update_notes(const dmf::validation_result &r)
 	const dmf::user_config def;
 	const bool fifo = flag_value("EXECUTION_MODE", def.execution_mode_fifo);
 	const bool cpu = flag_value("HARDWARE_SELECTION", def.hardware_cpu);
-	const QString n_img = r.ok ? QString::number(r.image_files.size()) : QString("N");
+	const QString n_img = (r.ok && !r.image_files.empty()) ? QString::number(r.image_files.size()) : QString("N");
 
 	// hardware-dependent fields
 	if (QWidget *w = editor("RAM_CPU")) w->setEnabled(cpu);
@@ -660,12 +721,13 @@ void config_form::update_notes(const dmf::validation_result &r)
 	{
 		set_note("number_of_averages", "time correlation: all the image pairs of each lag are averaged (" + n_img +
 			"); another value is replaced (warning)");
-		set_note("delay_max", "ignored in time correlation: every lag 0 .. " + (r.ok ? QString::number(r.image_files.size() - 1) : QString("N-1")) + " is computed");
+		set_note("delay_max", "ignored in time correlation: every lag 0 .. " + ((r.ok && !r.image_files.empty()) ? QString::number(r.image_files.size() - 1) : QString("N-1")) + " is computed");
 	}
 	else
 	{
-		set_note("number_of_averages", r.ok ? QString("effective: %1 (0 = all)").arg(r.values.number_of_averages) : QString());
-		set_note("delay_max", r.ok ? QString("effective: %1 (0 = all)").arg(r.values.delay_max) : QString());
+		const bool eff = r.ok && !r.image_files.empty();
+		set_note("number_of_averages", eff ? QString("effective: %1 (0 = all)").arg(r.values.number_of_averages) : QString());
+		set_note("delay_max", eff ? QString("effective: %1 (0 = all)").arg(r.values.delay_max) : QString());
 	}
 	QString valid_note;
 	if (m_model->has("file_valid_images") && !fifo)
@@ -675,7 +737,7 @@ void config_form::update_notes(const dmf::validation_result &r)
 	else if (m_model->has("file_valid_images") && !flag_value("flg_file_valid_image", false))
 		valid_note = "read also with flg_file_valid_image 0 (as diffmicro does)";
 	set_note("file_valid_images", valid_note);
-	set_note("images_interval", r.ok ? QString("files %1 .. %2 of %3: %4 images").arg(r.values.first_image).arg(r.values.last_image)
+	set_note("images_interval", (r.ok && !r.image_files.empty()) ? QString("files %1 .. %2 of %3: %4 images").arg(r.values.first_image).arg(r.values.last_image)
 		.arg(r.folder_files.size()).arg(r.image_files.size()) : QString());
 	set_note("GRAPH_MODE", flag_value("GRAPH_MODE", false) ? "opened by diffmicro, not by this GUI; without the OpenCV GUI build or a display: warning, no graphs" : QString());
 	set_note("start", flag_value("start", false) ? QString() : "runs from this GUI use --set start=1 (the file is not changed)");
@@ -694,36 +756,57 @@ void config_form::update_derived(const dmf::validation_result &r)
 	const dmf::user_config def;
 	const bool fifo_file = flag_value("EXECUTION_MODE", def.execution_mode_fifo);
 	const uint64_t n = r.image_files.size();
-	// first image: size from the header (cached)
-	const QString first = qs(r.image_files.front());
-	if (first != m_size_file)
+	const bool remote = m_model->remote();
+	const bool files_known = !r.image_files.empty();
+	// first image: size from the header (cached); not read for remote images
+	if (remote)
 	{
-		m_size_file = first;
-		m_size_error.clear();
-		if (!read_image_size(first, m_size_x, m_size_y, m_size_bits, m_size_error)) m_size_x = m_size_y = 0;
+		m_size_file.clear();
+		m_size_x = m_size_y = 0;
+		m_size_bits = 0;
+		m_size_error = "remote images: the header is not read here (fetch a frame in the Images page)";
+	}
+	else
+	{
+		const QString first = qs(r.image_files.front());
+		if (first != m_size_file)
+		{
+			m_size_file = first;
+			m_size_error.clear();
+			if (!read_image_size(first, m_size_x, m_size_y, m_size_bits, m_size_error)) m_size_x = m_size_y = 0;
+		}
 	}
 	auto row = [](const QString &k, const QString &val) { return "<tr><td style='padding-right:12px'>" + k + "</td><td>" + val + "</td></tr>"; };
 	QString t = "<table>";
-	t += row("images of the run", QString("<b>%1</b> (files %2 .. %3 of the %4 in path_images)").arg(n).arg(v.first_image).arg(v.last_image).arg(r.folder_files.size()));
-	if (m_size_x > 0)
+	if (files_known)
+		t += row("images of the run", QString("<b>%1</b> (files %2 .. %3 of the %4 in path_images%5)").arg(n).arg(v.first_image).arg(v.last_image)
+			.arg(r.folder_files.size()).arg(remote ? QString(", listed over ssh") : QString()));
+	else
+		t += row("images of the run", "<i>not known: the remote folder is not listed yet (or could not be listed)</i>");
+	if (remote)
+		t += row("image size", "<i>" + m_size_error.toHtmlEscaped() + "</i>");
+	else if (m_size_x > 0)
 		t += row("image size", QString("%1 x %2%3").arg(m_size_x).arg(m_size_y).arg(m_size_bits ? QString(", %1 bit").arg(m_size_bits) : QString()));
 	else
 		t += row("image size", "<span style='" + QString(WARNING_STYLE) + "'>first image not usable: " + m_size_error.toHtmlEscaped() + "</span>");
 	QString mode = QString(v.execution_mode_fifo ? "FIFO" : "time correlation") + " on " + (v.hardware_cpu ? "CPU" : "GPU");
 	if (v.execution_mode_fifo && !fifo_file) mode += " (switched from time correlation: valid-image file)";
 	t += row("execution", mode);
-	t += row("number_of_averages", QString::number(v.number_of_averages) + (v.execution_mode_fifo ? "" : " (time correlation: all pairs)"));
-	t += row("delay_max", QString::number(v.delay_max) + (v.execution_mode_fifo ? "" : " (ignored in time correlation)"));
+	t += row("number_of_averages", QString::number(v.number_of_averages) + (v.execution_mode_fifo ? "" : " (time correlation: all pairs)") +
+		((!files_known && v.number_of_averages == 0) ? " (0 = all)" : ""));
+	t += row("delay_max", QString::number(v.delay_max) + (v.execution_mode_fifo ? "" : " (ignored in time correlation)") +
+		((!files_known && v.delay_max == 0) ? " (0 = all)" : ""));
 	t += row("frequency_max", QString::number(v.frequency_max));
-	if (!r.valid_image.empty() && m_model->has("file_valid_images"))
+	if (!remote && !r.valid_image.empty() && m_model->has("file_valid_images"))
 	{
 		const size_t bad = std::count(r.valid_image.begin(), r.valid_image.end(), false);
 		t += row("valid images", QString("%1 of %2 files flagged invalid").arg(bad).arg(r.valid_image.size()));
 	}
 	t += "</table><br><b>output files</b><table>";
 	QDir outdir(qs(r.outputs.folder));
-	auto exists = [&](const std::string &f) { return QFileInfo::exists(qs(f)) ? QString(" <i>(exists: replaced only by a complete run)</i>") : QString(); };
-	if (v.flg_write_power_spectra)
+	auto exists = [&](const std::string &f) { return (!remote && QFileInfo::exists(qs(f))) ? QString(" <i>(exists: replaced only by a complete run)</i>") : QString(); };
+	if (remote) t += row("", "<i>remote files on " + m_model->remote_label().toHtmlEscaped() + "</i>");
+	if (v.flg_write_power_spectra && files_known)
 	{
 		std::uint64_t lo, hi;
 		dmf::spectra_lag_range(r, lo, hi);
@@ -732,6 +815,8 @@ void config_form::update_derived(const dmf::validation_result &r)
 			s += ", about " + size_text((double)(hi - lo + 1) * (6.0 + 8.0 * (m_size_y / 2) * (double)(m_size_x)));
 		t += row("spectra", s);
 	}
+	else if (v.flg_write_power_spectra)
+		t += row("spectra", qs(r.outputs.spectra_prefix).toHtmlEscaped() + "&lt;lag&gt;.mat <i>(lags known once the remote folder is listed)</i>");
 	if (v.flg_write_azimuthal_averages)
 	{
 		QString s = qs(r.outputs.azimuthal).toHtmlEscaped() + exists(r.outputs.azimuthal);

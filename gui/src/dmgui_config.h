@@ -29,6 +29,7 @@ class QPlainTextEdit;
 class QTimer;
 class QGroupBox;
 class QFormLayout;
+class QPushButton;
 
 namespace dmgui {
 
@@ -77,6 +78,18 @@ public:
 	/*!folder used for relative paths (the folder of the file, else the current directory)*/
 	QString base_folder() const;
 
+	/*!Remote paths (a run on another computer): validate() checks path_images, path_output and file_valid_images
+	as text only (dmf::validate_options check_files false, '/' separator); the image files of path_images are
+	those given by set_remote_files (listed over ssh) when known. label: "profile (user@host)" for the form;
+	"" = local paths (default).*/
+	void set_remote(const QString &label);
+	bool remote() const { return !m_remote_label.isEmpty(); }
+	const QString &remote_label() const { return m_remote_label; }
+	/*!image files of the remote path_images (full paths, diffmicro's order) for path, or forget them (known false)*/
+	void set_remote_files(const QString &path_images, const QStringList &files, bool known);
+	/*!path_images the remote files were listed for ("" if none)*/
+	const QString &remote_files_path() const { return m_remote_files_path; }
+
 signals:
 	/*!field: the field edited, "" when the whole document changed (new / open)*/
 	void changed(const QString &field);
@@ -88,6 +101,10 @@ private:
 	dmf::config_document m_doc;
 	QString m_path;
 	std::string m_saved;
+	QString m_remote_label;
+	QString m_remote_files_path;
+	std::vector<std::string> m_remote_files;
+	bool m_remote_files_known = false;
 };
 
 /*!Help text of each field (also the tool tips of the form).*/
@@ -125,6 +142,11 @@ public:
 
 	/*!Reads every widget again from the model (after new / open, or an edit made elsewhere).*/
 	void reload();
+	/*!Shows / hides the "remote paths" banner and the local folder pickers (after config_model::set_remote), then
+	validates.*/
+	void update_remote_mode();
+	/*!text of the remote banner ("" when local)*/
+	QString remote_banner_text() const;
 
 signals:
 	/*!after each validation*/
@@ -158,6 +180,8 @@ private:
 	QLabel *m_derived = nullptr;
 	QPlainTextEdit *m_other = nullptr;
 	QLabel *m_summary = nullptr;
+	QLabel *m_remote_banner = nullptr;
+	QList<QPushButton *> m_browse_buttons;
 	QTimer *m_timer = nullptr;
 	dmf::validation_result m_result;
 	bool m_loading = false;

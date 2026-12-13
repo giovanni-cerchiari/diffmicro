@@ -39,6 +39,9 @@ endif()
 add_library(diffmicro_gui_lib STATIC
   src/dmgui_progress.cpp src/dmgui_progress.h
   src/dmgui_backend.cpp src/dmgui_backend.h
+  src/dmgui_remote.cpp src/dmgui_remote.h
+  src/dmgui_ssh_backend.cpp src/dmgui_ssh_backend.h
+  src/dmgui_remote_ui.cpp src/dmgui_remote_ui.h
   src/dmgui_config.cpp src/dmgui_config.h
   src/dmgui_images.cpp src/dmgui_images.h
   src/dmgui_run.cpp src/dmgui_run.h
@@ -99,4 +102,5 @@ if(DMGUI_BUILD_TESTS)
       ENVIRONMENT_MODIFICATION "DISPLAY=unset:;WAYLAND_DISPLAY=unset:"
       TIMEOUT 900)
   endforeach()
+
 endif()

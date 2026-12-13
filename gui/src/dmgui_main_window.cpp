@@ -6,6 +6,8 @@ This file is part of diffmicro-gui (diffmicro project), GNU GPL v3 or later (see
 #include "dmgui_images.h"
 #include "dmgui_results.h"
 #include "dmgui_run.h"
+#include "dmgui_remote_ui.h"
+#include "dmgui_ssh_backend.h"
 
 #include "qtfigure.h"
 
@@ -22,6 +24,10 @@ This file is part of diffmicro-gui (diffmicro project), GNU GPL v3 or later (see
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
+#include <QLineEdit>
+#include <QProcess>
+#include <QTimer>
+#include <QStandardPaths>
 #include <QRegularExpression>
 #include <QSettings>
 #include <QStatusBar>
@@ -76,10 +82,19 @@ main_window::main_window(QWidget *parent) : QMainWindow(parent)
 	m_act_run = run->addAction("&Run", QKeySequence(Qt::Key_F5), this, [this]() { m_tabs->setCurrentIndex(PAGE_RUN); m_run->run(); });
 	m_act_stop = run->addAction("&Stop", this, [this]() { m_run->stop(); });
 	m_act_stop->setEnabled(false);
+	run->addSeparator();
+	run->addAction("Remote r&uns...", this, [this]() { open_remote_runs_dialog(); });
 	QMenu *settings = menuBar()->addMenu("&Settings");
 	settings->addAction("diffmicro &executable...", this, [this]() {
 		const QString p = QFileDialog::getOpenFileName(this, "diffmicro executable", QFileInfo(m_run->diffmicro_path()).absolutePath());
 		if (!p.isEmpty()) m_run->set_diffmicro_path(p);
+	});
+	settings->addAction("&Remote computers (ssh profiles)...", this, [this]() { open_profiles_dialog(); });
+	settings->addAction("ss&h executable...", this, [this]() {
+		bool ok = false;
+		const QString s = QInputDialog::getText(this, "ssh executable", "OpenSSH client used for the remote runs (name on PATH or full path)",
+			QLineEdit::Normal, ssh_program(), &ok);
+		if (ok) set_ssh_program(s.trimmed());
 	});
 	settings->addAction("&Stop timeout...", this, [this]() {
 		bool ok = false;
@@ -119,6 +134,11 @@ main_window::main_window(QWidget *parent) : QMainWindow(parent)
 	connect(m_run, &run_panel::diffmicro_path_changed, this, [](const QString &p) {
 		QSettings().setValue("diffmicro_path", p);
 	});
+	connect(m_run, &run_panel::host_changed, this, [this](const QString &name) { apply_host(name); });
+	connect(m_run, &run_panel::profiles_requested, this, [this]() { open_profiles_dialog(); });
+	connect(m_run, &run_panel::remote_runs_requested, this, [this]() { open_remote_runs_dialog(); });
+	connect(m_run, &run_panel::copy_results_requested, this, [this](const QString &id) { open_copy_dialog(id); });
+	connect(m_form, &config_form::validated, this, [this]() { if (m_model->remote()) list_remote_images(); });
 
 	load_settings();
 	update_title();
@@ -138,6 +158,14 @@ void main_window::load_settings()
 	if (!restoreGeometry(s.value("window/geometry").toByteArray())) resize(1400, 900);
 	restoreState(s.value("window/state").toByteArray());
 	update_recent_menu();
+	const QString host = s.value("host").toString();
+	if (!host.isEmpty()) m_run->set_host(host);
+	// remote runs that were running when the GUI was last closed
+	int n = 0;
+	for (const remote_run_record &r : load_run_records()) if (r.state == "running") ++n;
+	if (n > 0)
+		m_run->set_notice(QString("%1 remote run(s) were running when the GUI was last closed: Run > Remote runs... to see their state, "
+			"re-attach or copy their results").arg(n));
 }
 
 void main_window::save_settings()
@@ -157,6 +185,126 @@ void main_window::update_title()
 	setWindowModified(m_model->dirty());
 }
 
+void main_window::apply_host(const QString &name)
+{
+	QSettings().setValue("host", name);
+	if (name.isEmpty())
+	{
+		m_model->set_remote(QString());
+		m_browser->set_remote(image_browser::fetch_function(), QString(), QString());
+	}
+	else
+	{
+		const remote_profile p = m_run->profile();
+		m_model->set_remote(p.name + " (" + p.destination() + ")");
+		m_browser->set_remote([p](const QString &remote, const QString &local, QString &err) {
+			return remote_fetch::fetch_now(p, { qMakePair(remote, local) }, err);
+		}, QDir(remote_frame_cache()).filePath(p.name), p.name + " (" + p.destination() + ")");
+	}
+	m_list_tried.clear();
+	m_list_message.clear();
+	m_form->update_remote_mode();
+	update_browser();
+}
+
+QString main_window::remote_frame_cache()
+{
+	return QDir(QStandardPaths::writableLocation(QStandardPaths::CacheLocation)).filePath("remote_frames");
+}
+
+void main_window::list_remote_images()
+{
+	// the image files of the remote path_images, listed over ssh (asynchronous; once per path until it changes)
+	const QString path = m_model->value("path_images");
+	if (!m_model->remote() || path.isEmpty() || m_list_proc) return;
+	if (path == m_model->remote_files_path() || path == m_list_tried) return;
+	const remote_profile p = m_run->profile();
+	m_list_tried = path;
+	m_list_path = path;
+	m_list_message = "listing " + path + " on " + p.destination() + " ...";
+	update_browser();
+	m_list_proc = new QProcess(this);
+	QProcess *proc = m_list_proc;
+	connect(proc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this, [this, proc, p](int code, QProcess::ExitStatus st) {
+		const QByteArray out = proc->readAllStandardOutput();
+		const QString err = QString::fromLocal8Bit(proc->readAllStandardError());
+		proc->deleteLater();
+		m_list_proc = nullptr;
+		if (!m_model->remote() || m_run->profile().name != p.name) return;
+		if (st != QProcess::NormalExit || code != 0)
+		{
+			QString why = explain_ssh_failure(code, err, p.destination());
+			if (why.isEmpty()) why = err.trimmed().isEmpty() ? QString("exit code %1").arg(code) : err.trimmed();
+			m_list_message = "cannot list " + m_list_path + " on " + p.destination() + ": " + why;
+			m_model->set_remote_files(m_list_path, QStringList(), false);
+			return;
+		}
+		std::vector<std::string> names, ordered;
+		for (const QByteArray &l : out.split('\n')) if (!l.isEmpty()) names.push_back(l.toStdString());
+		dmf::order_image_files(m_list_path.toStdString(), names, ordered, '/');
+		QStringList files;
+		for (const std::string &f : ordered) files << QString::fromStdString(f);
+		m_list_message.clear();
+		m_model->set_remote_files(m_list_path, files, true);
+		// path_images edited during the listing: list the new one
+		if (m_model->value("path_images") != m_list_path) QTimer::singleShot(0, this, [this]() { list_remote_images(); });
+	});
+	connect(proc, &QProcess::errorOccurred, this, [this, proc, p](QProcess::ProcessError e) {
+		if (e != QProcess::FailedToStart) return;
+		proc->deleteLater();
+		m_list_proc = nullptr;
+		m_list_message = explain_ssh_failure(-1, QString(), p.destination(), true);
+		update_browser();
+	});
+	proc->start(ssh_program(), ssh_arguments(p, script_list_files(p, path)));
+	proc->closeWriteChannel();
+}
+
+profiles_dialog *main_window::open_profiles_dialog()
+{
+	profiles_dialog *d = new profiles_dialog(this);
+	d->setAttribute(Qt::WA_DeleteOnClose, m_interactive);
+	if (!m_run->host().isEmpty()) d->select(m_run->host());
+	connect(d, &QDialog::accepted, this, [this]() { m_run->reload_profiles(); });
+	if (m_interactive) d->exec();
+	return m_interactive ? nullptr : d;
+}
+
+remote_runs_dialog *main_window::open_remote_runs_dialog()
+{
+	remote_runs_dialog *d = new remote_runs_dialog(this);
+	d->setAttribute(Qt::WA_DeleteOnClose, m_interactive);
+	d->set_busy(m_run->controller()->busy());
+	connect(d, &remote_runs_dialog::attach_requested, this, [this, d](const QString &id) {
+		if (m_run->attach_remote(id))
+		{
+			m_tabs->setCurrentIndex(PAGE_RUN);
+			m_run->set_notice(QString());
+			d->accept();
+		}
+	});
+	connect(d, &remote_runs_dialog::copy_requested, this, [this](const QString &id) { open_copy_dialog(id); });
+	if (m_interactive) d->exec();
+	return m_interactive ? nullptr : d;
+}
+
+copy_results_dialog *main_window::open_copy_dialog(const QString &run_id)
+{
+	remote_run_record r;
+	if (!load_run_record(run_id, r)) { m_status->setText("no remote run " + run_id); return nullptr; }
+	// the results of the run just followed here, else those of the remote log
+	QVector<QPair<QString, QString>> results;
+	ssh_backend *sb = qobject_cast<ssh_backend *>(m_run->controller()->backend());
+	if (sb && sb->run_id() == run_id && !m_run->controller()->busy()) results = m_run->controller()->progress().results();
+	copy_results_dialog *d = new copy_results_dialog(r, results, this);
+	d->setAttribute(Qt::WA_DeleteOnClose, m_interactive);
+	connect(d, &copy_results_dialog::open_results, this, [this](const QString &folder, const QString &base) {
+		if (open_results(folder, base)) m_tabs->setCurrentIndex(PAGE_RESULTS);
+	});
+	if (m_interactive) d->exec();
+	return m_interactive ? nullptr : d;
+}
+
 void main_window::update_browser()
 {
 	const dmf::validation_result &r = m_form->last_result();
@@ -171,6 +319,15 @@ void main_window::update_browser()
 	const QString path = m_model->value("path_images");
 	QString text = files.isEmpty() ? ("path_images: " + (path.isEmpty() ? QString("(not set)") : path) + " - no image files")
 	                               : QString("path_images: %1 - %2 image files (diffmicro's list and order)").arg(path).arg(files.size());
+	if (m_model->remote())
+	{
+		valid.clear();   // the valid-image file is on the other computer: not read
+		if (!m_list_message.isEmpty()) text = "remote path_images on " + m_model->remote_label() + ": " + m_list_message;
+		else if (!files.isEmpty())
+			text = QString("remote path_images on %1: %2 - %3 image files (listed over ssh, diffmicro's order; frames are copied on demand)")
+				.arg(m_model->remote_label(), path).arg(files.size());
+		else text = "remote path_images on " + m_model->remote_label() + ": " + (path.isEmpty() ? QString("(not set)") : path) + " - not listed";
+	}
 	m_browser->set_files(files, valid, first, last, text);
 }
 
@@ -275,12 +432,15 @@ void main_window::closeEvent(QCloseEvent *ev)
 {
 	if (m_run->controller()->busy())
 	{
-		if (m_interactive && QMessageBox::question(this, "Run in progress", "A run is in progress. Stop it and quit?") != QMessageBox::Yes)
+		const bool remote = !m_run->controller()->backend()->is_local();
+		const QString q = remote ? ("A remote run is in progress on " + m_run->profile().host + ". It goes on without the GUI: "
+			"re-attach later with Run > Remote runs. Quit?") : QString("A run is in progress. Stop it and quit?");
+		if (m_interactive && QMessageBox::question(this, "Run in progress", q) != QMessageBox::Yes)
 		{
 			ev->ignore();
 			return;
 		}
-		// the backend stops the process when it is deleted (SIGTERM, then SIGKILL)
+		// local: the backend stops the process when it is deleted (SIGTERM, then SIGKILL); remote: only ssh ends
 	}
 	if (!maybe_save()) { ev->ignore(); return; }
 	save_settings();

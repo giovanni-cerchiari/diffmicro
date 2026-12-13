@@ -13,6 +13,7 @@ class QTabWidget;
 class QMenu;
 class QLabel;
 class QAction;
+class QProcess;
 
 namespace dmgui {
 
@@ -50,6 +51,16 @@ public:
 
 	/*!false: no question on close / open (unsaved changes discarded, a run in progress is stopped). Tests, screenshots.*/
 	void set_interactive(bool on) { m_interactive = on; }
+	/*!Remote runs: dialogs (modal when interactive; returned, not shown, when not interactive: tests, screenshots).*/
+	class profiles_dialog *open_profiles_dialog();
+	class remote_runs_dialog *open_remote_runs_dialog();
+	class copy_results_dialog *open_copy_dialog(const QString &run_id);
+	/*!the folder of the copies of remote frames (image browser)*/
+	static QString remote_frame_cache();
+	/*!true while the image files of a remote path_images are being listed over ssh*/
+	bool listing_remote() const { return m_list_proc != nullptr; }
+	const QString &remote_list_message() const { return m_list_message; }
+
 	/*!Saves every page (and the sub-pages of the results) as a PNG (1200 pixels wide, 256 colours) into dir: <prefix><page>.png. Returns the files.*/
 	QStringList save_screenshots(const QString &dir, const QString &prefix = QString());
 
@@ -64,6 +75,8 @@ private:
 	void update_browser();
 	void load_settings();
 	void save_settings();
+	void apply_host(const QString &profile_name);
+	void list_remote_images();
 
 	config_model *m_model = nullptr;
 	config_form *m_form = nullptr;
@@ -77,6 +90,8 @@ private:
 	QStringList m_recent;
 	QString m_browser_key;
 	bool m_interactive = true;
+	QProcess *m_list_proc = nullptr;
+	QString m_list_path, m_list_tried, m_list_message;
 };
 
 } // namespace dmgui
