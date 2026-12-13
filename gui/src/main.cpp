@@ -2,8 +2,10 @@
 This file is part of diffmicro-gui (diffmicro project), GNU GPL v3 or later (see LICENSE of the repository).
 
 diffmicro-gui: Qt interface of diffmicro. It prepares the configuration file (user.txt), shows the images, runs the
-diffmicro program as a separate process (diffmicro --progress) and shows the results. It links Qt, qtfigure and the
-diffmicro_format library only (no CUDA, FFTW or OpenCV): it builds and starts on a computer without a GPU.
+computation and shows the results. Runs go to the diffmicro program as a separate process (diffmicro --progress, this
+computer or a remote one) or, in builds with DIFFMICRO_GUI_INPROCESS, to the engine in a thread of this program with
+live views (dmgui_inprocess.h). Without that option it links Qt, qtfigure and the diffmicro_format library only (no CUDA,
+FFTW or OpenCV): it builds and starts on a computer without a GPU.
 
   diffmicro-gui [user.txt] [--results <output folder>] [--diffmicro <executable>]
   diffmicro-gui --screenshots <dir> [--run] [user.txt] [--results <folder>]
@@ -30,7 +32,7 @@ int main(int argc, char **argv)
 	QApplication::setApplicationName("diffmicro-gui");
 
 	QCommandLineParser cl;
-	cl.setApplicationDescription("Qt interface of diffmicro: configuration, images, runs (diffmicro as a separate process), results.");
+	cl.setApplicationDescription("Qt interface of diffmicro: configuration, images, runs (in this program with live views, or diffmicro as a separate process), results.");
 	cl.addHelpOption();
 	cl.addPositionalArgument("user.txt", "configuration file to open", "[user.txt]");
 	QCommandLineOption o_results("results", "open this output folder in the Results page", "folder");
