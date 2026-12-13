@@ -30,6 +30,7 @@ The testdata folder is only read: every run writes into the work folder.
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
+#include <QImage>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QProcess>
@@ -43,6 +44,7 @@ The testdata folder is only read: every run writes into the work folder.
 #include <QTextStream>
 
 #include <cmath>
+#include <cstring>
 
 using namespace dmgui;
 
@@ -507,7 +509,6 @@ private slots:
 			QCOMPARE(img.dimx, t[1].toUInt());
 			QCOMPARE(img.dimy, t[2].toUInt());
 			QCOMPARE(img.bits, t[3].toInt());
-			QVERIFY(!img.converted);
 			std::uint64_t h = 0xCBF29CE484222325ull, sum = 0, sum2 = 0;
 			std::uint16_t mn = 65535, mx = 0;
 			for (std::uint16_t v : img.pixels)
@@ -540,49 +541,142 @@ private slots:
 		QCOMPARE(n, 6);
 	}
 
-	void binary_image_format()
+	void png_tiff_formats()
 	{
-		image_data img;
-		QString err;
-		QVERIFY2(read_image_file(ref_dir() + "/binary_7x5.bin", img, err), qPrintable(err));
-		QCOMPARE(img.dimx, 7u);
-		QCOMPARE(img.dimy, 5u);
-		QCOMPARE(img.bits, 16);
-		QCOMPARE(img.format, QString("binary"));
-		for (unsigned int j = 0; j < 5; ++j)
-			for (unsigned int i = 0; i < 7; ++i)
-				QCOMPARE((int)(img.pixels[j * 7 + i]), (int)(1000 * j + 3 * i + 7));
-		// write / read, .dat name; truncated file refused
-		const QString dir = fresh_dir("binary");
-		QVERIFY(write_binary_image(dir + "/x_0001.dat", img, err));
-		QCOMPARE(read_all(dir + "/x_0001.dat"), read_all(ref_dir() + "/binary_7x5.bin"));
-		image_data back;
-		QVERIFY(read_image_file(dir + "/x_0001.dat", back, err));
-		QVERIFY(back.pixels == img.pixels);
-		write_all(dir + "/short.bin", read_all(ref_dir() + "/binary_7x5.bin").left(20));
-		QVERIFY(!read_image_file(dir + "/short.bin", back, err));
-		QVERIFY(err.contains("too short"));
-		// in the form and the browser: shown, with the warning that diffmicro cannot read them
-		QVERIFY(write_binary_image(dir + "/x_0002.dat", img, err));
-		QVERIFY(QFile::remove(dir + "/short.bin"));
+		// ref/formats (make_image_reference.py): what diffmicro's load_image accepts (checked there with OpenCV,
+		// IMREAD_UNCHANGED) must be what read_image_file accepts, with the same values
+		const QString fdir = ref_dir() + "/formats";
+		auto v16 = [](unsigned i, unsigned j) { return (int)((i * 4099 + j * 9001 + 65535) % 65536); };
+		auto v8 = [](unsigned i, unsigned j) { return (int)((i * 37 + j * 101 + 255) % 256); };
+		int n_ok = 0, n_refused = 0;
+		for (const QString &l : QString::fromUtf8(read_all(fdir + "/expected.txt")).split('\n'))
+		{
+			if (l.isEmpty() || l.startsWith('#')) continue;
+			const QStringList t = l.split(' ');
+			const QString path = fdir + "/" + t[0];
+			image_data img;
+			QString err;
+			const bool ok = read_image_file(path, img, err);
+			unsigned int sx = 0, sy = 0;
+			int bits = 0;
+			QString err2;
+			const bool ok_size = read_image_size(path, sx, sy, bits, err2);
+			if (t[1] == "1")
+			{
+				QVERIFY2(ok, qPrintable(t[0] + ": " + err));
+				QVERIFY2(ok_size, qPrintable(t[0] + ": " + err2));
+				QCOMPARE(img.bits, t[2].toInt());
+				QCOMPARE(sx, img.dimx);
+				QCOMPARE(sy, img.dimy);
+				QCOMPARE(img.format, QString(t[0].toLower().endsWith(".png") ? "png" : "tiff"));
+				for (unsigned j = 0; j < img.dimy; ++j)
+					for (unsigned i = 0; i < img.dimx; ++i)
+					{
+						const int want = t[0] == "g1.png" ? 255 * (int)((i + j + 1) % 2) : (img.bits == 16 ? v16(i, j) : v8(i, j));
+						QCOMPARE((int)(img.pixels[(size_t)(j) * img.dimx + i]), want);
+					}
+				if (img.bits == 16) QVERIFY(*std::max_element(img.pixels.begin(), img.pixels.end()) == 65535);
+				++n_ok;
+			}
+			else
+			{
+				QVERIFY2(!ok, qPrintable(t[0]));
+				QVERIFY2(err.contains(path), qPrintable(err));             // names the file
+				QVERIFY2(err.contains("8 and 16-bit unsigned grayscale"), qPrintable(err));
+				QVERIFY2(!ok_size || t[0] == "ga8.png" || t[0] == "rgba8.png", qPrintable(t[0])); // header check where the header tells
+				QVERIFY(img.pixels.empty());
+				++n_refused;
+			}
+		}
+		QCOMPARE(n_ok, 6);
+		QCOMPARE(n_refused, 10);
+		// the file list: TIFF and PNG (any case), not JPEG; same rule as diffmicro (dmf::list_image_files)
+		std::vector<std::string> files;
+		QVERIFY(dmf::list_image_files(fdir.toStdString(), files));
+		QCOMPARE((int)(files.size()), 15);   // 16 images, g8.jpg not listed
+		for (const std::string &f : files) QVERIFY(!QString::fromStdString(f).endsWith(".jpg"));
+		// form and browser: a colour image is reported with its name, not shown converted
+		const QString dir = fresh_dir("formats");
+		QDir().mkpath(dir + "/imgs");
 		QDir().mkpath(dir + "/out");
-		write_all(dir + "/user.txt", "path_images\t" + dir.toUtf8() + "/\npath_output\t" + dir.toUtf8() + "/out/\nfrequency_max\t3\nimages_interval\t1\t2\n");
+		QFile::copy(fdir + "/rgb8.png", dir + "/imgs/a_1.png");
+		QFile::copy(fdir + "/g8.png", dir + "/imgs/a_2.png");
+		write_all(dir + "/user.txt", "path_images\t" + dir.toUtf8() + "/imgs/\npath_output\t" + dir.toUtf8() + "/out/\nfrequency_max\t3\n");
 		{
 			main_window w;
 			w.set_interactive(false);
 			QVERIFY(w.open_config(dir + "/user.txt"));
 			QVERIFY(w.form()->last_result().ok);
-			QVERIFY(w.form()->derived_text().contains("7 x 5, 16 bit"));
-			QVERIFY(w.form()->derived_text().contains("cannot read them"));
+			QVERIFY2(w.form()->derived_text().contains("a_1.png"), qPrintable(w.form()->derived_text()));
+			QVERIFY(w.form()->derived_text().contains("colour image"));
 			QCOMPARE(w.browser()->n_files(), 2);
-			QVERIFY(w.browser()->info_text().contains("load_binary_image"));
-			QCOMPARE(w.browser()->values()[8], 1000.0 + 3 + 7);
+			QVERIFY(w.browser()->info_text().contains("a_1.png"));
+			QVERIFY(w.browser()->info_text().contains("colour image"));
+			QVERIFY(w.browser()->values().empty());
+			w.browser()->show_file(1);
+			QCOMPARE(w.browser()->values()[0], 255.0);
 		}
-		unsigned int sx, sy;
-		int bits;
-		QVERIFY(read_image_size(dir + "/x_0001.dat", sx, sy, bits, err));
-		QCOMPARE(sx, 7u);
-		QCOMPARE(sy, 5u);
+	}
+
+	void cli_png_input()
+	{
+		// brownian_128 converted to 16-bit PNG (lossless): diffmicro's outputs identical to the TIFF run
+		if (!have_diffmicro() || !have_data()) QSKIP("no diffmicro / testdata");
+		const QString dir = fresh_dir("png_input");
+		const QString imgs = dir + "/brownian_128";   // same folder name: same output names
+		QDir().mkpath(imgs);
+		QDir().mkpath(dir + "/out");
+		const QStringList tifs = QDir(data_dir() + "/brownian_128").entryList({ "*.tif" }, QDir::Files, QDir::Name);
+		QCOMPARE(tifs.size(), 200);
+		for (const QString &f : tifs)
+		{
+			image_data a, b;
+			QString err;
+			QVERIFY2(read_image_file(data_dir() + "/brownian_128/" + f, a, err), qPrintable(err));
+			QImage q((int)(a.dimx), (int)(a.dimy), QImage::Format_Grayscale16);
+			for (unsigned j = 0; j < a.dimy; ++j)
+				std::memcpy(q.scanLine((int)(j)), &a.pixels[(size_t)(j) * a.dimx], a.dimx * sizeof(std::uint16_t));
+			const QString png = imgs + "/" + QFileInfo(f).completeBaseName() + ".png";
+			QVERIFY(q.save(png, "PNG"));
+			QVERIFY2(read_image_file(png, b, err), qPrintable(err));
+			QCOMPARE(b.bits, 16);
+			QVERIFY(a.pixels == b.pixels);
+		}
+		const QString file = make_config("tc_cpu", dir + "/user.txt", { { "path_output", dir + "/out/" }, { "path_images", imgs + "/" } });
+		auto run = [&](QByteArray &out, QByteArray &err) {
+			QProcess p;
+			p.setWorkingDirectory(dir);
+			p.start(diffmicro_exe(), { "--progress", "--no-wait", file });
+			if (!p.waitForFinished(300000)) { p.kill(); p.waitForFinished(); return -1; }
+			out = p.readAllStandardOutput();
+			err = p.readAllStandardError();
+			return p.exitStatus() == QProcess::NormalExit ? p.exitCode() : -1;
+		};
+		QByteArray out, err;
+		QCOMPARE(run(out, err), 0);
+		const QMap<QString, QByteArray> a = folder_md5(dir + "/out"), b = folder_md5(data_dir() + "/conv_after/tc_cpu");
+		int n = 0;
+		for (auto it = b.begin(); it != b.end(); ++it)
+		{
+			if (it.key().endsWith("_log.txt") || it.key().endsWith("_time_sequence.txt")) continue; // timings; image paths
+			QVERIFY2(a.value(it.key()) == it.value(), qPrintable(it.key()));
+			++n;
+		}
+		QVERIFY(n > 200);
+		const QByteArray ts = read_all(dir + "/out/brownian_128_time_sequence.txt");
+		QVERIFY(ts.contains("img_0199.png") && !ts.contains(".tif"));
+		qInfo("PNG input: %d output files identical to conv_after/tc_cpu", n);
+		// a colour image in the series: exit 2, the message names the file, no output left
+		QDir(dir + "/out").removeRecursively();
+		QDir().mkpath(dir + "/out");
+		const QString bad = imgs + "/img_0003.png";
+		QVERIFY(QFile::remove(bad));
+		QVERIFY(QFile::copy(ref_dir() + "/formats/rgb8.png", bad));
+		QCOMPARE(run(out, err), 2);
+		QVERIFY2(err.contains(bad.toUtf8()) && err.contains("3 channels"), err.constData());
+		QVERIFY(out.contains("@done status=error"));
+		QVERIFY(QDir(dir + "/out").entryList(QDir::Files).isEmpty());
+		QDir(dir).removeRecursively();
 	}
 
 	void browser_interval_and_flags()

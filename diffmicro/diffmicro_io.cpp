@@ -80,34 +80,6 @@ diffmicro_user_interface::~diffmicro_user_interface()
 
 
 
-bool load_binary_image(std::string &filename, INDEX &dimy, INDEX &dimx, bool read_im, unsigned short im[], bool flg_display)
-{
-	FILE *pfile;
-	unsigned short size;
-
-	pfile = fopen(filename.c_str(), "rb");
-	if(NULL == pfile)
-		{
-			std::cerr <<"error attempting to read : "<<filename<<std::endl;
-			return false;
-		}
-	fread(&size, sizeof(unsigned short), 1, pfile);
-	dimy = (INDEX)(size);
-	fread(&size, sizeof(unsigned short), 1, pfile);
- dimx = (INDEX)(size);
-	if(true == read_im) fread(im, sizeof(unsigned short), dimx*dimy, pfile);
-	fclose(pfile);
-
-
-	if (true == flg_display) display_read(im);
-
-	return true;
-}
-
-
-
-
-
 void write_power_spectra(INDEX start_dist, INDEX npw, INDEX dimy, INDEX dimx, STORE_REAL power_spectra[])
 {
 	INDEX i;
@@ -139,18 +111,42 @@ static std::string image_geometry_text(int cols, int rows, size_t elem)
 	return std::to_string(cols) + " x " + std::to_string(rows) + " pixels, " + std::to_string(8 * elem) + " bit";
 }
 
+/*!8 or 16-bit unsigned grayscale only: colour (3 / 4 channels, palette PNG), grey + alpha, signed, 32-bit and
+floating-point images are refused with a message naming the file (no conversion).*/
+static bool image_type_supported(const std::string &filename, const cv::Mat &img_cv)
+{
+	const char *depth_name[] = { "8-bit unsigned", "8-bit signed", "16-bit unsigned", "16-bit signed", "32-bit signed integer",
+		"32-bit floating-point", "64-bit floating-point", "16-bit floating-point" };
+	const int depth = img_cv.depth();
+	if (1 != img_cv.channels())
+	{
+		std::cerr << "error : image " << filename << " has " << img_cv.channels() << " channels (colour, palette or grey + alpha image)"
+			<< " : only 8 and 16-bit unsigned grayscale images are supported, convert the series to grayscale first" << std::endl;
+		return false;
+	}
+	if ((CV_8U != depth) && (CV_16U != depth))
+	{
+		std::cerr << "error : image " << filename << " has " << ((depth >= 0 && depth < 8) ? depth_name[depth] : "unknown")
+			<< " pixels : only 8 and 16-bit unsigned grayscale images are supported" << std::endl;
+		return false;
+	}
+	return true;
+}
+
 bool load_image(std::string &filename, INDEX &dimy, INDEX &dimx, bool read_im, unsigned short im[], bool flg_display)
 {
 	INDEX i, j;
 	cv::Mat img_cv;
 
-	img_cv = cv::imread(filename, cv::IMREAD_ANYDEPTH);
+	// IMREAD_UNCHANGED: no conversion (IMREAD_ANYDEPTH alone turned colour images into grey silently)
+	img_cv = cv::imread(filename, cv::IMREAD_UNCHANGED);
 
 	if (!img_cv.data)                              // Check for invalid input
 	{
 		std::cerr << "Could not open or find image : " << filename << std::endl;
 		return false;
 	}
+	if (false == image_type_supported(filename, img_cv)) return false;
 
 	if (false == s_ref_image_set)
 	{

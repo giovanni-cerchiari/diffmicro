@@ -329,19 +329,9 @@ The name of the file is fixed and has an increasing index number that starts fro
 */
 void write_power_spectra(INDEX start_dist, INDEX npw, INDEX dimy, INDEX dimx, STORE_REAL power_spectra[]);
 
-/*!
-This functon reads images that are store with this binary format:
-- uint16 dimy x1
-- uint16 dimx x1
-- uint16 images x(dimx*dimy)
-
-the memory area unsigned short im[] should be prepared in advance. So if you call the function with
-read_im == false the image is not read from the hard drive and yuo can recollect the image size
-information
-*/
-bool load_binary_image(std::string &filename, INDEX &dimy, INDEX &dimx, bool read_im, unsigned short im[], bool flg_display = false);
-
-/*!Load any grayscale image format (8 or 16 bit per pixel) into im[] (unsigned short, dimx * dimy) using opencv.
+/*!Load a TIFF or PNG image (8 or 16-bit unsigned grayscale, see dmf::list_image_files) into im[] (unsigned short,
+dimx * dimy) using OpenCV (cv::imread with IMREAD_UNCHANGED: no conversion). Colour, palette, grey + alpha, signed,
+32-bit and floating-point images are refused with an error naming the file (return false, exit code 2 in a run).
 The first image loaded after load_image_reset_reference() fixes the size and pixel depth of the series. With
 read_im == true an image of a different size or depth (it would not fit im[]), or with an unsupported depth, is not
 copied: the function prints an error with both sizes and returns false (the callers end the run with code 2).

@@ -137,7 +137,6 @@ INDEX fifo_min::load_next(INDEX ind_sot, std::vector<bool> &flg_valid_image, STO
 	{
 		// load image into FIFO
 		time_reading_from_disk.start();
-		//load_binary_image(useri.file_list[ind_file], dimy, dimx, true, m_im, flg_display_read);
 		if (false == load_image(useri.file_list[ind_file], dimy, dimx, true, m_im, flg_display_read))
 			run_fail("cannot read the image " + useri.file_list[ind_file]);
 		time_reading_from_disk.stop();
@@ -156,7 +155,6 @@ INDEX fifo_min::load_next(INDEX ind_sot, std::vector<bool> &flg_valid_image, STO
 	{
 		// load image to be subtracted to all images store into the FIFO
 		time_reading_from_disk.start();
-		//load_binary_image(useri.file_list[ind_sot], dimy, dimx, true, m_im, flg_display_read);
 		if (false == load_image(useri.file_list[ind_sot], dimy, dimx, true, m_im, flg_display_read))
 			run_fail("cannot read the image " + useri.file_list[ind_sot]);
 		time_reading_from_disk.stop();
@@ -667,7 +665,6 @@ void load_memory_for_time_correlation(INDEX dimx, INDEX dimy, INDEX nimages, IND
 	for (ifile = 0; ifile < nimages; ++ifile)
 	{
 		time_reading_from_disk.start();
-		//load_binary_image(useri.file_list[ind_sot], dimy, dimx, true, m_im, flg_display_read);
 		if (false == load_image(useri.file_list[ifile], dimy, dimx, true, m_im, flg_display_read))
 			run_fail("cannot read the image " + useri.file_list[ifile]);
 		time_reading_from_disk.stop();

@@ -35,26 +35,19 @@ struct image_data
 	/*!bits per pixel in the file: 8 or 16 (0 if unknown)*/
 	int bits = 0;
 	std::vector<std::uint16_t> pixels;
-	/*!"tiff", "png", "binary" ...*/
+	/*!"tiff" or "png"*/
 	QString format;
-	/*!true if the file was not 8/16-bit grayscale and Qt converted it (colour images): diffmicro converts with
-	OpenCV, with other weights; the values may differ, and diffmicro accepts only 8/16-bit grayscale series*/
-	bool converted = false;
 };
 
-/*!Reads an image file: TIFF / PNG / ... through QImageReader (Qt image-format plugins, libqtiff for TIFF), the
-binary files .dat / .bin with read_binary_image. Returns false and sets error if the file cannot be read.*/
+/*!Reads a TIFF / PNG image through QImageReader (Qt image-format plugins, libqtiff for TIFF), as diffmicro reads it with
+OpenCV: 8 and 16-bit unsigned grayscale only (1-bit images become 0 / 255, as with OpenCV). Colour, palette,
+grey + alpha, signed, 32-bit and floating-point images, and files that are not .tif / .tiff / .png
+(dmf::is_image_file_name), are refused: returns false and sets error (naming the file), nothing is converted.*/
 bool read_image_file(const QString &path, image_data &img, QString &error);
 
-/*!Size and depth from the header only (no decoding). bits: 8, 16, or 0 if not known.*/
+/*!Size and depth from the header only (no decoding), with the same type checks as read_image_file (those that the
+header allows). bits: 8, 16, or 0 if not known.*/
 bool read_image_size(const QString &path, unsigned int &dimx, unsigned int &dimy, int &bits, QString &error);
-
-/*!The binary format of diffmicro's load_binary_image (diffmicro_io.cpp): uint16 dimy, uint16 dimx (machine byte
-order, little endian on x86 / ARM), then dimy * dimx uint16 values, row major. Note: the current diffmicro reads every
-file with OpenCV (cv::imread), and its call of load_binary_image is commented out, so .dat / .bin files are listed by
-diffmicro but cannot be read by it; the GUI shows them for inspection.*/
-bool read_binary_image(const QString &path, image_data &img, QString &error);
-bool write_binary_image(const QString &path, const image_data &img, QString &error);
 
 //------------------------------------------------------------------------------------------------
 // frame strip

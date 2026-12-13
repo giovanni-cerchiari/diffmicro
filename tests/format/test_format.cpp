@@ -169,20 +169,47 @@ static void test_files(const fs::path &work)
 	const fs::path d = work / "files";
 	fs::remove_all(d);
 	fs::create_directories(d / "sub.tif");      // a folder: not an image
-	for (const char *n : { "a_10.tif", "a_2.tif", "a_1.dat", "b.tiff", "c.bin", "notes.txt", "x.png", ".tif" })
+	for (const char *n : { "a_10.tif", "a_2.TIF", "a_1.png", "b.tiff", "c.PNG", "a_2.png", "notes.txt", "x.jpg", "x.jpeg", "y.dat",
+		"z.bin", ".tif", ".png", "tif", "notiff" })
 		write_bytes((d / n).string(), "");
 	std::vector<std::string> files;
 	CHECK(dmf::list_image_files(d.string(), files));
 	const std::string p = d.string() + dmf::path_sep;
-	// sorted by the last number of the name ("b.tiff": no digits -> 0; ".tif" too short)
-	CHECK_EQ(files.size(), (size_t)(5));
-	if (5 == files.size())
+	// TIFF and PNG, extension in any case; no JPEG, no .dat / .bin, nothing without a name before the extension.
+	// Sorted by the last number of the name ("b.tiff": no digits -> 0), the same number by name
+	CHECK_EQ(files.size(), (size_t)(6));
+	if (6 == files.size())
 	{
-		// b.tiff and c.bin both have number 0: their order is the directory order
-		CHECK(((files[0] == p + "b.tiff") && (files[1] == p + "c.bin")) || ((files[0] == p + "c.bin") && (files[1] == p + "b.tiff")));
-		CHECK_EQ(files[2], p + "a_1.dat");
-		CHECK_EQ(files[3], p + "a_2.tif");
-		CHECK_EQ(files[4], p + "a_10.tif");
+		CHECK_EQ(files[0], p + "b.tiff");
+		CHECK_EQ(files[1], p + "c.PNG");
+		CHECK_EQ(files[2], p + "a_1.png");
+		CHECK_EQ(files[3], p + "a_2.TIF");
+		CHECK_EQ(files[4], p + "a_2.png");
+		CHECK_EQ(files[5], p + "a_10.tif");
+	}
+	CHECK(dmf::image_file_type::tiff == dmf::image_file_type_of("/x/a.Tiff"));
+	CHECK(dmf::image_file_type::png == dmf::image_file_type_of("a.pNg"));
+	CHECK(dmf::image_file_type::none == dmf::image_file_type_of("a.jpg"));
+	CHECK(dmf::image_file_type::none == dmf::image_file_type_of(".png"));
+	CHECK(!dmf::is_image_file_name("a.tif.txt"));
+	// TIFF and PNG in one folder: valid, with a warning
+	{
+		const fs::path out = d / "out_mixed";
+		fs::create_directories(out);
+		dmf::user_config c;
+		c.path_images = p;
+		c.path_output = out.string() + "/";
+		c.frequency_max = 3;
+		c.first_image = 1;
+		c.last_image = 6;
+		c.start = true;
+		const std::string cfg = (d / "mixed.txt").string();
+		CHECK(dmf::config_document::from_config(c, cfg).write_file(cfg));
+		const dmf::validation_result r = dmf::check_config_file(cfg);
+		CHECK(r.ok);
+		CHECK_EQ(all_messages(r.messages), "warning : path_images (" + cfg + " line 1) : the folder holds both TIFF and PNG files : "
+			"all of them are used, ordered by the number in their name (same number: by name)\n");
+		CHECK_EQ(r.image_files.size(), (size_t)(6));
 	}
 	CHECK(!dmf::list_image_files((d / "missing").string(), files));
 	CHECK_EQ(dmf::image_file_number("img_0042.tif"), 42u);
@@ -283,7 +310,7 @@ static void test_validation(const fs::path &work)
 		{ "inv16_interval_onevalue", { {"images_interval", "5"} }, false,
 		  "invalid images_interval (@ line 2) : two values expected (first last), found \"5\"\n" },
 		{ "inv17_emptydir", { {"path_images", empty.string() + "/"} }, false,
-		  "invalid path_images (@ line 1) : no image files (.tif .tiff .dat .bin) in " + empty.string() + "/\n" },
+		  "invalid path_images (@ line 1) : no image files (.tif .tiff .png) in " + empty.string() + "/\n" },
 		{ "inv18_validfile_len", { {"flg_file_valid_image", "1"}, {"file_valid_images", R + "/valid50.txt"} }, false,
 		  "invalid file_valid_images : 50 values for 200 image files\n" },
 		{ "inv19_multi", { {"number_of_averages", "-5"}, {"frequency_max", "abc"}, {"GRAPH_MODE", "yes"} }, false,

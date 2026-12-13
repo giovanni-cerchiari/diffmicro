@@ -227,10 +227,20 @@ bool apply_overrides(field_map &fields, const std::vector< std::pair<std::string
 //------------------------------------------------------------------------------------------------
 // image files and output names
 
-/*!Image files of a folder, as diffmicro uses them: regular files whose name ends with ".dat", ".bin", ".tif" or
-"tiff" (case sensitive), sorted by the last number in the name (std::sort: files with the same number keep an
-unspecified order), each prefixed with folder (a path_sep is added if missing).
-Returns false if the folder cannot be read.*/
+/*!Input image files: TIFF (.tif, .tiff) and PNG (.png), extension case-insensitive, with at least one character
+before the extension. diffmicro reads them with OpenCV and accepts only 8 and 16-bit unsigned grayscale images
+(colour, palette, grey + alpha, signed, 32-bit and floating-point images end the run with an error naming the file).
+JPEG is not accepted (lossy), nor any other format. TIFF and PNG files may be mixed in a folder (validate_config
+warns): every image must have the size and depth of the first one.*/
+enum class image_file_type { none, tiff, png };
+/*!Type of an image file from its name (the path may include folders).*/
+image_file_type image_file_type_of(const std::string &name);
+/*!true for the names list_image_files keeps.*/
+bool is_image_file_name(const std::string &name);
+
+/*!Image files of a folder, as diffmicro uses them: regular files for which is_image_file_name is true, sorted by
+the last number in the name (image_file_number), files with the same number by name, each prefixed with folder
+(a path_sep is added if missing). Returns false if the folder cannot be read.*/
 bool list_image_files(const std::string &folder, std::vector<std::string> &files);
 
 /*!Number used to sort an image file name (the last digits in the name, see list_image_files).*/
@@ -297,7 +307,7 @@ consistency between the fields, then the derived values (image list cropped to i
 number_of_averages, delay_max, output names). base: values of the absent optional fields.
 
 Rules (every violation is an error naming the field and the line; the run does not start):
-  path_images                    required; folder that can be read and contains image files (.tif .tiff .dat .bin)
+  path_images                    required; folder that can be read and contains image files (.tif .tiff .png, any case)
   path_output                    required; existing folder
   images_interval  first last    whole numbers >= 0 (0 = first / last file); first <= number of files;
                                  last > number of files is reduced to it (warning); first < last

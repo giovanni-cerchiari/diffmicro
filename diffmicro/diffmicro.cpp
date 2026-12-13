@@ -96,6 +96,11 @@ static void print_usage(std::ostream &out)
 		<< "  --version                 print the version and exit" << std::endl
 		<< "  -h, --help                this message" << std::endl
 		<< std::endl
+		<< "input images : the .tif / .tiff / .png files of path_images (any case), sorted by the last number in their" << std::endl
+		<< "             name; 8 or 16-bit unsigned grayscale, all of the size and depth of the first one. Colour," << std::endl
+		<< "             palette, grey + alpha, signed, 32-bit and floating-point images end the run with an error" << std::endl
+		<< "             (exit code 2). JPEG and other formats are not read (lossless formats only)." << std::endl
+		<< std::endl
 		<< "exit codes : 0 ok, 1 invalid configuration or command line, 2 runtime error (CUDA, memory, files)," << std::endl
 		<< "             3 stopped by the user (SIGINT/SIGTERM, Ctrl-C)." << std::endl
 		<< "outputs : written as <name>.part and renamed at the end of a successful run; a stopped or failed run" << std::endl
@@ -348,7 +353,6 @@ static int diffmicro_main(int argc, char* argv[])
 	init_log(useri.file_list.size());
 	general_stw.start();
 
-	//load_binary_image(useri.file_list[0], dimy, dimx, false, im);
 	//std::string path = "C:\\samples\\performance_image 512\\pippo_0000.tif";
 	// the first image fixes the size and depth of the series (load_image checks the others)
 	load_image_reset_reference();

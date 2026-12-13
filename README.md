@@ -87,8 +87,8 @@ file and starts the same program as a separate process (`diffmicro --progress --
   Open / Save / Save as keep comments and unknown fields; an unchanged file is written back byte for byte.
 * Images: the image files of `path_images` in diffmicro's order, a slider with `images_interval` (drag its ends, or
   "first / last = this file") and the files flagged 0 in the valid-image file; the image in a qtfigure figure (contrast,
-  colour maps, regions of interest, export). Images are read with Qt (TIFF/PNG); `.dat` / `.bin` files with the format of
-  `load_binary_image` (diffmicro itself reads every image with OpenCV and cannot read them).
+  colour maps, regions of interest, export). Images are read with Qt (TIFF/PNG) with the same rules as diffmicro: an image
+  diffmicro would refuse (colour, palette, float...) is reported with its name instead of being shown converted.
 * Run: Run / Stop / Check, progress per stage and overall, elapsed time, log, final status from the exit code. A run is
   refused while the configuration is invalid. A saved, unchanged configuration runs from its file; with unsaved changes
   the content of the form runs from a temporary copy (the file is not written without Save). The working directory is
@@ -102,7 +102,16 @@ file and starts the same program as a separate process (`diffmicro --progress --
 Settings (executable, recent files, window layout) are kept with QSettings (Linux: `~/.config/diffmicro/diffmicro-gui.conf`).
 
 **Input** 
-The input image should be sequentially named (ex: image_0000, image_0001... image_0010, ...) and placed into the same folder with no other file. Accepted image types are TIFF, PNG, JPG. Grayscale images of 8 or 16 bit per pixel are accepted. All the images of a series must have the size and bit depth of the first one: an image that differs (or has another depth) ends the run with an error that names the file and both sizes (exit code 2). The check is made when each image is read, not by `--check`, which reads only the first image.
+The input images are the files of one folder (`path_images`) whose names end with `.tif`, `.tiff` or `.png` (any case);
+other files in the folder are ignored. They are sorted by the last number in the name (ex: image_0000, image_0001...
+image_0010, ...; names without a number count as 0, files with the same number are sorted by name).
+Only lossless standard formats are read: TIFF and PNG, 8 or 16-bit **unsigned integer grayscale** (16-bit values up to
+65535). JPEG is not accepted (lossy compression changes the pixel values), nor any other format. Colour (RGB / RGBA),
+palette, grey + alpha, signed-integer, 32-bit and floating-point images are not converted: the run ends with an error
+that names the file (exit code 2); convert such a series to 8 or 16-bit grayscale TIFF or PNG first. A folder may
+mix TIFF and PNG files (`--check` and the GUI warn, since this is often a converted copy left next to the originals:
+all the files are used). A TIFF series and its lossless PNG copy give identical results.
+All the images of a series must have the size and bit depth of the first one: an image that differs (or has another depth) ends the run with an error that names the file and both sizes (exit code 2). The check is made when each image is read, not by `--check`, which reads only the first image.
 
 **Output**
 The program outputs the structure function $`d(m)`$ and their azimuthal average in a dedicated output folder specified by the user.

@@ -291,8 +291,7 @@ void diffmicro_config_window::initialize()
 		LOG_FILENAME = 25,
 		//std::string log_filename;
 		/*!
-		temporary directory where are store the images that can be loaded with
-		bool load_binary_image(std::string &filename, INDEX &dimy, INDEX &dimx, bool read_im, unsigned short im[]);
+		temporary directory (unused)
 		*/
 		PATH_TEMPORARY = 26
 		//std::string path_temporary;

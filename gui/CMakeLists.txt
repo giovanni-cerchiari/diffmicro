@@ -81,7 +81,8 @@ if(DMGUI_BUILD_TESTS)
   set(DMGUI_TEST_GROUPS
     "progress_parser:parse_lines,parse_recorded_runs,final_status_mapping"
     "config_form:round_trip_unchanged,round_trip_edit,messages_equal_validate_config,messages_equal_cli_check,mode_dependent_fields,new_document_and_dirty"
-    "image_reader:tiff_pixels_reference,binary_image_format,browser_interval_and_flags"
+    "image_reader:tiff_pixels_reference,png_tiff_formats,browser_interval_and_flags"
+    "png_input:cli_png_input"
     "run_refused:run_refused_invalid,run_missing_executable"
     "end_to_end:e2e_tc_cpu,e2e_fifo_cpu,e2e_gpu_paths,e2e_unsaved_copy"
     "stop:stop_keeps_earlier_results,stop_timeout_kills"

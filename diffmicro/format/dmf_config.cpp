@@ -21,6 +21,7 @@ This file is part of diffmicro.
 #include "dmf_config.h"
 
 #include <algorithm>
+#include <cctype>
 #include <climits>
 #include <fstream>
 #include <sstream>
@@ -228,7 +229,9 @@ struct file_num
 
 bool comp_filenum(const file_num &f1, const file_num &f2)
 {
-	return (f1.num < f2.num);
+	// same number (e.g. img_7.tif and img_7.png): by name, so that the order is always the same
+	if (f1.num != f2.num) return (f1.num < f2.num);
+	return (f1.filename < f2.filename);
 }
 
 } // namespace
@@ -261,6 +264,22 @@ unsigned int image_file_number(const std::string &file)
 	return num;
 }
 
+image_file_type image_file_type_of(const std::string &name)
+{
+	const size_t dot = name.rfind('.');
+	if ((std::string::npos == dot) || (0 == dot)) return image_file_type::none; // no extension or no name before it
+	std::string ext = name.substr(dot + 1);
+	for (char &c : ext) c = (char)(std::tolower((unsigned char)(c)));
+	if (("tif" == ext) || ("tiff" == ext)) return image_file_type::tiff;
+	if ("png" == ext) return image_file_type::png;
+	return image_file_type::none;
+}
+
+bool is_image_file_name(const std::string &name)
+{
+	return image_file_type::none != image_file_type_of(name);
+}
+
 bool list_image_files(const std::string &folder, std::vector<std::string> &files)
 {
 	std::vector<std::string> list_dir, list_file_tmp;
@@ -273,16 +292,12 @@ bool list_image_files(const std::string &folder, std::vector<std::string> &files
 	files.clear();
 	for (const std::string &name : list_file_tmp)
 	{
-		if (name.size() > 4)
+		if (true == is_image_file_name(name))
 		{
-			const std::string extension = name.substr(name.size() - 4, 4);
-			if ((".dat" == extension) || (".bin" == extension) || (".tif" == extension) || ("tiff" == extension))
-			{
-				file_num f;
-				f.filename = name;
-				f.num = image_file_number(name);
-				filenum.push_back(f);
-			}
+			file_num f;
+			f.filename = name;
+			f.num = image_file_number(name);
+			filenum.push_back(f);
 		}
 	}
 	std::sort(filenum.begin(), filenum.end(), comp_filenum);
@@ -686,7 +701,22 @@ validation_result validate_config(const field_map &raw, const user_config &base)
 		if (false == list_image_files(path, r.folder_files))
 			fail_at("invalid path_images (" + f_in->where + ") : cannot read the folder " + path, "path_images", f_in);
 		else if (0 == r.folder_files.size())
-			fail_at("invalid path_images (" + f_in->where + ") : no image files (.tif .tiff .dat .bin) in " + path, "path_images", f_in);
+			fail_at("invalid path_images (" + f_in->where + ") : no image files (.tif .tiff .png) in " + path, "path_images", f_in);
+		else
+		{
+			// TIFF and PNG together: allowed (same size and depth checked at run time), but often a converted copy
+			// left next to the originals, which would double the series
+			bool tif = false, png = false;
+			for (const std::string &f : r.folder_files)
+			{
+				const image_file_type t = image_file_type_of(f);
+				tif = tif || (image_file_type::tiff == t);
+				png = png || (image_file_type::png == t);
+			}
+			if (tif && png)
+				warn_at("path_images (" + f_in->where + ") : the folder holds both TIFF and PNG files : all of them are used, ordered by "
+					"the number in their name (same number: by name)", "path_images", f_in);
+		}
 	}
 
 	// output folder

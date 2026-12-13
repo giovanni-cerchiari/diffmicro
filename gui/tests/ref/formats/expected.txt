@@ -1,0 +1,17 @@
+# name accepted bits (accepted: values v8 / v16 of make_image_reference.py, g1.png: 255 * ((i + j + 1) % 2))
+G16_UPPER.TIFF 1 16
+f32.tif 0 0
+g1.png 1 8
+g16.png 1 16
+g16.tif 1 16
+g8.jpg 0 0
+g8.png 1 8
+g8.tif 1 8
+ga8.png 0 0
+grey_as_rgb.png 0 0
+pal_grey.png 0 0
+rgb16.png 0 0
+rgb8.png 0 0
+rgb8.tif 0 0
+rgba8.png 0 0
+s16.tif 0 0

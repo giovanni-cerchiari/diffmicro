@@ -198,8 +198,9 @@ dmf::validation_result config_model::validate() const
 QString field_help(const QString &f)
 {
 	static const QMap<QString, QString> h = {
-		{ "path_images", "Folder of the images (required). Image files: names ending with .tif, tiff, .dat or .bin, sorted by the last "
-		                 "number in the name. Its last component names the output files." },
+		{ "path_images", "Folder of the images (required). Image files: .tif, .tiff and .png (any case; 8 or 16-bit unsigned grayscale, "
+		                 "all of the size and depth of the first one; no JPEG), sorted by the last number in the name. Its last component "
+		                 "names the output files." },
 		{ "images_interval", "First and last image file (positions 1..number of files; 0 = first / last file). At least two images." },
 		{ "flg_file_valid_image", "1: use the valid-image file (file_valid_images is then required)." },
 		{ "file_valid_images", "Text file with one line 0 or 1 per image file of path_images (0 = invalid image). Read whenever "
@@ -707,10 +708,7 @@ void config_form::update_derived(const dmf::validation_result &r)
 	if (m_size_x > 0)
 		t += row("image size", QString("%1 x %2%3").arg(m_size_x).arg(m_size_y).arg(m_size_bits ? QString(", %1 bit").arg(m_size_bits) : QString()));
 	else
-		t += row("image size", "<span style='" + QString(WARNING_STYLE) + "'>first image not readable here: " + m_size_error.toHtmlEscaped() + "</span>");
-	if (first.endsWith(".dat") || first.endsWith(".bin"))
-		t += row("", "<span style='" + QString(WARNING_STYLE) + "'>.dat / .bin files: this diffmicro reads every image with OpenCV, "
-			"which cannot read them (the run would end with exit code 2); the GUI shows them with the format of load_binary_image</span>");
+		t += row("image size", "<span style='" + QString(WARNING_STYLE) + "'>first image not usable: " + m_size_error.toHtmlEscaped() + "</span>");
 	QString mode = QString(v.execution_mode_fifo ? "FIFO" : "time correlation") + " on " + (v.hardware_cpu ? "CPU" : "GPU");
 	if (v.execution_mode_fifo && !fifo_file) mode += " (switched from time correlation: valid-image file)";
 	t += row("execution", mode);

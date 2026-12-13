@@ -4,6 +4,7 @@ This file is part of diffmicro-gui (diffmicro project), GNU GPL v3 or later (see
 #include "dmgui_images.h"
 
 #include "qtfigure.h"
+#include "dmf_config.h"
 
 #include <QFile>
 #include <QFileInfo>
@@ -29,127 +30,127 @@ namespace dmgui {
 
 namespace {
 
-bool is_binary_name(const QString &path)
+const char *ACCEPTED = "diffmicro accepts 8 and 16-bit unsigned grayscale TIFF and PNG images only";
+
+/*!Problem of a TIFF that Qt would read but diffmicro (OpenCV, IMREAD_UNCHANGED) refuses, from the tags of the first
+IFD: more than one sample per pixel, palette, signed or floating-point samples, depths other than 1 / 8 / 16 bit.
+Empty if none found (or not a classic TIFF: Qt decides).*/
+QString tiff_problem(const QString &path)
 {
-	return path.endsWith(".dat") || path.endsWith(".bin");
+	QFile f(path);
+	if (!f.open(QIODevice::ReadOnly)) return QString();
+	const QByteArray h = f.read(8);
+	if (h.size() < 8) return QString();
+	const bool le = (h[0] == 'I' && h[1] == 'I');
+	if (!le && !(h[0] == 'M' && h[1] == 'M')) return QString();
+	auto u16 = [le](const uchar *p) { return le ? (quint32)(p[0] | (p[1] << 8)) : (quint32)((p[0] << 8) | p[1]); };
+	auto u32 = [le](const uchar *p) {
+		return le ? ((quint32)(p[0]) | ((quint32)(p[1]) << 8) | ((quint32)(p[2]) << 16) | ((quint32)(p[3]) << 24))
+			: (((quint32)(p[0]) << 24) | ((quint32)(p[1]) << 16) | ((quint32)(p[2]) << 8) | (quint32)(p[3]));
+	};
+	const uchar *hp = reinterpret_cast<const uchar *>(h.constData());
+	if (u16(hp + 2) != 42) return QString(); // BigTIFF or not a TIFF
+	if (!f.seek(u32(hp + 4))) return QString();
+	const QByteArray nb = f.read(2);
+	if (nb.size() < 2) return QString();
+	const quint32 n = u16(reinterpret_cast<const uchar *>(nb.constData()));
+	const QByteArray e = f.read((qint64)(n) * 12);
+	if (e.size() < (qint64)(n) * 12) return QString();
+	quint32 spp = 1, bits = 1, fmt = 1, photometric = 1;
+	for (quint32 k = 0; k < n; ++k)
+	{
+		const uchar *p = reinterpret_cast<const uchar *>(e.constData()) + 12 * k;
+		const quint32 tag = u16(p), type = u16(p + 2), count = u32(p + 4);
+		// single SHORT / LONG values are stored in the entry; BitsPerSample with count > 1 comes with
+		// SamplesPerPixel > 1, refused below anyway
+		if (count != 1) continue;
+		const quint32 val = (type == 3) ? u16(p + 8) : (type == 4 ? u32(p + 8) : 0);
+		if (tag == 258) bits = val;
+		else if (tag == 277) spp = val;
+		else if (tag == 339) fmt = val;
+		else if (tag == 262) photometric = val;
+	}
+	if (spp != 1) return QString("%1 samples per pixel (colour or grey + alpha image)").arg(spp);
+	if (photometric == 3) return "palette (colour) image";
+	if (fmt == 2) return QString("%1-bit signed pixels").arg(bits);
+	if (fmt == 3) return QString("%1-bit floating-point pixels").arg(bits);
+	if (bits != 1 && bits != 8 && bits != 16) return QString("%1-bit pixels").arg(bits);
+	return QString();
 }
 
-bool grey_colour_table(const QImage &im)
+QString format_name(QImage::Format f)
 {
-	const QVector<QRgb> t = im.colorTable();
-	for (int k = 0; k < t.size(); ++k)
-		if (qRed(t[k]) != k || qGreen(t[k]) != k || qBlue(t[k]) != k) return false;
-	return true;
+	switch (f)
+	{
+	case QImage::Format_Indexed8: return "palette image";
+	case QImage::Format_RGB32: case QImage::Format_RGB888: case QImage::Format_BGR888: case QImage::Format_RGBX64:
+		return "colour image";
+	case QImage::Format_ARGB32: case QImage::Format_RGBA64: case QImage::Format_RGBA8888: return "colour or grey + alpha image";
+	case QImage::Format_RGBX32FPx4: case QImage::Format_RGBA32FPx4: case QImage::Format_RGBX16FPx4: case QImage::Format_RGBA16FPx4:
+		return "floating-point image";
+	default: return QString("image of Qt format %1").arg((int)(f));
+	}
+}
+
+/*!Checks that path names a TIFF / PNG and that the header describes a grayscale 8 / 16-bit unsigned image.*/
+bool check_type(const QString &path, QImage::Format header_format, QString &error)
+{
+	if (!dmf::is_image_file_name(QFileInfo(path).fileName().toStdString()))
+	{
+		error = path + " : not a .tif / .tiff / .png file : " + ACCEPTED;
+		return false;
+	}
+	if (dmf::image_file_type::tiff == dmf::image_file_type_of(path.toStdString()))
+	{
+		const QString p = tiff_problem(path);
+		if (!p.isEmpty()) { error = path + " : " + p + " : " + ACCEPTED; return false; }
+	}
+	switch (header_format)
+	{
+	case QImage::Format_Invalid: // not known from the header: decided after reading
+	case QImage::Format_Grayscale8: case QImage::Format_Grayscale16: case QImage::Format_Mono: case QImage::Format_MonoLSB:
+		return true;
+	default:
+		error = path + " : " + format_name(header_format) + " : " + ACCEPTED;
+		return false;
+	}
 }
 
 } // namespace
 
-bool read_binary_image(const QString &path, image_data &img, QString &error)
-{
-	img = image_data();
-	QFile f(path);
-	if (!f.open(QIODevice::ReadOnly)) { error = "cannot open " + path; return false; }
-	std::uint16_t dims[2];
-	if (f.read(reinterpret_cast<char *>(dims), sizeof(dims)) != (qint64)(sizeof(dims)))
-	{
-		error = path + " : header incomplete (expected uint16 rows, uint16 columns)";
-		return false;
-	}
-	img.dimy = dims[0];
-	img.dimx = dims[1];
-	const qint64 n = (qint64)(img.dimx) * img.dimy;
-	if (n == 0) { error = path + " : image of size 0"; return false; }
-	img.pixels.resize((size_t)(n));
-	const qint64 bytes = n * (qint64)(sizeof(std::uint16_t));
-	if (f.read(reinterpret_cast<char *>(img.pixels.data()), bytes) != bytes)
-	{
-		error = path + " : " + QString::number(img.dimx) + " x " + QString::number(img.dimy) + " pixels announced, file too short";
-		img = image_data();
-		return false;
-	}
-	img.bits = 16;
-	img.format = "binary";
-	return true;
-}
-
-bool write_binary_image(const QString &path, const image_data &img, QString &error)
-{
-	QFile f(path);
-	if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) { error = "cannot write " + path; return false; }
-	const std::uint16_t dims[2] = { (std::uint16_t)(img.dimy), (std::uint16_t)(img.dimx) };
-	const qint64 bytes = (qint64)(img.pixels.size() * sizeof(std::uint16_t));
-	if (f.write(reinterpret_cast<const char *>(dims), sizeof(dims)) != (qint64)(sizeof(dims)) ||
-		f.write(reinterpret_cast<const char *>(img.pixels.data()), bytes) != bytes)
-	{
-		error = "cannot write " + path;
-		return false;
-	}
-	return true;
-}
-
 bool read_image_file(const QString &path, image_data &img, QString &error)
 {
-	if (is_binary_name(path)) return read_binary_image(path, img, error);
 	img = image_data();
 	QImageReader reader(path);
 	reader.setAutoTransform(false);
 	// Qt refuses images above 256 MB by default (a 16k x 16k 8-bit RGBA): diffmicro images are smaller, keep a guard
 	QImageReader::setAllocationLimit(2048);
+	if (!check_type(path, reader.imageFormat(), error)) return false;
 	QImage im;
 	if (!reader.read(&im))
 	{
 		error = "cannot read " + path + " : " + reader.errorString();
 		return false;
 	}
-	img.format = QString::fromLatin1(reader.format());
+	if (!check_type(path, im.format(), error)) return false;
+	img.format = dmf::image_file_type::png == dmf::image_file_type_of(path.toStdString()) ? "png" : "tiff";
 	img.dimx = (unsigned int)(im.width());
 	img.dimy = (unsigned int)(im.height());
 	img.pixels.resize((size_t)(img.dimx) * img.dimy);
-	auto copy8 = [&](const QImage &g) {
-		for (unsigned int j = 0; j < img.dimy; ++j)
-		{
-			const uchar *row = g.constScanLine((int)(j));
-			for (unsigned int i = 0; i < img.dimx; ++i) img.pixels[(size_t)(j) * img.dimx + i] = row[i];
-		}
-	};
-	switch (im.format())
+	if (im.format() == QImage::Format_Grayscale16)
 	{
-	case QImage::Format_Grayscale16:
 		img.bits = 16;
 		for (unsigned int j = 0; j < img.dimy; ++j)
 			std::memcpy(&img.pixels[(size_t)(j) * img.dimx], im.constScanLine((int)(j)), img.dimx * sizeof(std::uint16_t));
-		break;
-	case QImage::Format_Grayscale8:
-		img.bits = 8;
-		copy8(im);
-		break;
-	case QImage::Format_Indexed8:
-		if (grey_colour_table(im))
-		{
-			img.bits = 8;
-			copy8(im);
-			break;
-		}
-		[[fallthrough]];
-	default:
-	{
-		// colour or other formats: converted by Qt (diffmicro accepts 8 / 16-bit grayscale only)
-		img.converted = true;
-		const int depth = im.depth();
-		if (depth > 32 || im.format() == QImage::Format_RGBX64 || im.format() == QImage::Format_RGBA64)
-		{
-			const QImage g = im.convertToFormat(QImage::Format_Grayscale16);
-			img.bits = 16;
-			for (unsigned int j = 0; j < img.dimy; ++j)
-				std::memcpy(&img.pixels[(size_t)(j) * img.dimx], g.constScanLine((int)(j)), img.dimx * sizeof(std::uint16_t));
-		}
-		else
-		{
-			img.bits = 8;
-			copy8(im.convertToFormat(QImage::Format_Grayscale8));
-		}
-		break;
+		return true;
 	}
+	// 8 bit; 1-bit images become 0 / 255 as with OpenCV
+	if (im.format() != QImage::Format_Grayscale8) im = im.convertToFormat(QImage::Format_Grayscale8);
+	img.bits = 8;
+	for (unsigned int j = 0; j < img.dimy; ++j)
+	{
+		const uchar *row = im.constScanLine((int)(j));
+		for (unsigned int i = 0; i < img.dimx; ++i) img.pixels[(size_t)(j) * img.dimx + i] = row[i];
 	}
 	return true;
 }
@@ -158,29 +159,16 @@ bool read_image_size(const QString &path, unsigned int &dimx, unsigned int &dimy
 {
 	dimx = dimy = 0;
 	bits = 0;
-	if (is_binary_name(path))
-	{
-		QFile f(path);
-		std::uint16_t dims[2];
-		if (!f.open(QIODevice::ReadOnly) || f.read(reinterpret_cast<char *>(dims), sizeof(dims)) != (qint64)(sizeof(dims)))
-		{
-			error = "cannot read " + path;
-			return false;
-		}
-		dimy = dims[0];
-		dimx = dims[1];
-		bits = 16;
-		return true;
-	}
 	QImageReader reader(path);
 	if (!reader.canRead()) { error = "cannot read " + path + " : " + reader.errorString(); return false; }
+	const QImage::Format f = reader.imageFormat();
+	if (!check_type(path, f, error)) return false;
 	const QSize s = reader.size();
 	if (!s.isValid()) { error = "size of " + path + " unknown"; return false; }
 	dimx = (unsigned int)(s.width());
 	dimy = (unsigned int)(s.height());
-	const QImage::Format f = reader.imageFormat();
 	if (f == QImage::Format_Grayscale16) bits = 16;
-	else if (f == QImage::Format_Grayscale8 || f == QImage::Format_Indexed8) bits = 8;
+	else if (f != QImage::Format_Invalid) bits = 8;
 	return true;
 }
 
@@ -491,9 +479,6 @@ QString image_browser::info_text() const
 	const int n = m_files.size();
 	const int f = (m_first == 0) ? 1 : m_first, l = (m_last == 0 || m_last > n) ? n : m_last;
 	if (k + 1 < f || k + 1 > l) t += "   |   outside images_interval";
-	if (m_image.format == "binary")
-		t += "\n.dat / .bin file read with the format of diffmicro's load_binary_image; diffmicro itself reads images with OpenCV and cannot read these files";
-	if (m_image.converted) t += "\nnot an 8/16-bit grayscale image: converted by Qt for display (diffmicro accepts 8 and 16-bit grayscale only)";
 	return t;
 }
 

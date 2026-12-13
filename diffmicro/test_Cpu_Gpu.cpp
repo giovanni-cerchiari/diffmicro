@@ -80,7 +80,6 @@ int popo_main(int argc, char* argv[])
 	init_log(useri.file_list.size());
 	general_stw.start();
 
-	//load_binary_image(useri.file_list[0], dimy, dimx, false, im);
 	load_image(useri.file_list[0], dimy, dimx, false, im, false);
 	/*if (useri.display_status==DIFFMICRO_GRAPH_ON)
 		initilize_display(dimx, dimy, useri.file_list.size());
