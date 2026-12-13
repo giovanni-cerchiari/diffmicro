@@ -352,14 +352,12 @@ roi_panel::roi_panel(figure *f) : QWidget(f), m_fig(f)
 	h->addWidget(m_fit);
 	h->addWidget(m_clear);
 	v->addLayout(h);
-	QLabel *help = new QLabel("drawing mode: drag = circle (or the tool of the toolbar), Ctrl+drag = rectangle, "
-		"Shift+click = iso-value contour, Ctrl+Shift+click = manual point (Enter commits, Backspace removes); "
-		"drag a handle to edit; Del deletes the selected region; right drag pans, wheel zooms.", this);
-	help->setWordWrap(true);
-	QFont sf = help->font();
+	m_help = new QLabel(this);
+	m_help->setWordWrap(true);
+	QFont sf = m_help->font();
 	sf.setPointSizeF(sf.pointSizeF() * 0.85);
-	help->setFont(sf);
-	v->addWidget(help);
+	m_help->setFont(sf);
+	v->addWidget(m_help);
 
 	connect(m_delete, &QPushButton::clicked, this, [this]() { delete_selected(); });
 	connect(m_fit, &QPushButton::clicked, this, [this]() { fit_selected(); });
@@ -367,6 +365,8 @@ roi_panel::roi_panel(figure *f) : QWidget(f), m_fig(f)
 	connect(m_tree, &QTreeWidget::itemSelectionChanged, this, [this]() {
 		if (m_updating) return;
 		int id = selected_id();
+		QList<QTreeWidgetItem *> sel = m_tree->selectedItems();
+		if (!sel.isEmpty() && sel.front()->parent()) id = sel.front()->parent()->data(0, Qt::UserRole).toInt();
 		if (m_fig->find_roi(id)) m_fig->select_roi(id);
 		else m_fig->select_roi(-1);
 	});
@@ -377,7 +377,8 @@ int roi_panel::selected_id() const
 {
 	QList<QTreeWidgetItem *> s = m_tree->selectedItems();
 	if (s.isEmpty()) return -1;
-	return s.front()->data(0, Qt::UserRole).toInt();
+	QTreeWidgetItem *it = s.front()->parent() ? s.front()->parent() : s.front();
+	return it->data(0, Qt::UserRole).toInt();
 }
 
 void roi_panel::delete_selected()
@@ -396,22 +397,9 @@ void roi_panel::context_menu(const QPoint &pos)
 {
 	QTreeWidgetItem *it = m_tree->itemAt(pos);
 	if (!it) return;
-	int id = it->data(0, Qt::UserRole).toInt();
-	QMenu menu(this);
-	roi *r = m_fig->find_roi(id);
-	QAction *fit = nullptr;
-	if (r && r->point_set()) fit = menu.addAction("fit circle");
-	std::vector<QAction *> user;
-	if (r)
-		for (auto &ra : m_fig->roi_actions()) user.push_back(menu.addAction(QString::fromStdString(ra.first)));
-	QAction *del = menu.addAction("delete");
-	QAction *chosen = menu.exec(m_tree->viewport()->mapToGlobal(pos));
-	if (!chosen) return;
-	if (chosen == fit) m_fig->fit_circle(id);
-	else if (chosen == del) m_fig->erase_overlay(id);
-	else
-		for (size_t k = 0; k < user.size(); ++k)
-			if (chosen == user[k]) { auto fn = m_fig->roi_actions()[k].second; fn(*m_fig, id); }
+	// statistics rows of a curve belong to their region
+	if (it->parent()) it = it->parent();
+	m_fig->exec_roi_menu(it->data(0, Qt::UserRole).toInt(), m_tree->viewport()->mapToGlobal(pos));
 }
 
 void roi_panel::sync_from_figure()
@@ -460,7 +448,11 @@ void roi_panel::sync_from_figure()
 	for (auto &s : m_fig->scatters()) add(m_fig->overlay_id(s.get()), "curve", QString::fromStdString(s->label));
 	for (auto &b : m_fig->barplots()) add(m_fig->overlay_id(b.get()), "bars", QString::fromStdString(b->label));
 	for (auto &t : m_fig->texts()) add(m_fig->overlay_id(t.get()), "text", QString::fromStdString(t->text));
-	if (sel) sel->setSelected(true);
+	if (sel) { sel->setSelected(true); m_tree->scrollToItem(sel); }
+	m_help->setText("drawing mode: drag = circle (or the tool of the toolbar), Ctrl+drag = rectangle, "
+		"Shift+click = iso-value contour, Ctrl+Shift+click = manual point (Enter commits, Backspace removes); "
+		"click on a region selects it (again: the next one underneath), click elsewhere deselects; "
+		"drag a handle to edit; right click on a region: menu; Del deletes the selected region; right drag pans, wheel zooms.");
 	roi *r = m_fig->find_roi(m_fig->selected_roi());
 	m_fit->setEnabled(r && r->point_set());
 	m_updating = false;

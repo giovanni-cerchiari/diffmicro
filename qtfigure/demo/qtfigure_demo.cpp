@@ -505,6 +505,10 @@ QWidget *help_tab()
 		"Mouse (drawing mode, the default)\n"
 		"  left drag            circle (or the tool chosen in the toolbar: rect, freehand, iso, points)\n"
 		"  Ctrl + left drag     rectangle\n"
+		"  left click           select the region under the cursor (inside it or on its outline; points: near one);\n"
+		"                       overlapping regions: the most recent first, click again at the same place for the next;\n"
+		"                       a click on an empty place deselects (with the circle / rect / freehand tools)\n"
+		"  right click          on a region: its menu (fit circle, plug-in actions, delete), as in the ROI list\n"
 		"  Shift + click        iso-value contour at the value under the cursor\n"
 		"  Ctrl + Shift + click manual point (Backspace removes the last, Enter commits)\n"
 		"  drag a handle        edit a region (circle: centre moves it, rim point changes the radius)\n"
@@ -516,8 +520,9 @@ QWidget *help_tab()
 		"  + / -   zoom        F1  numbered snapshot (snapshot_folder, PNG by default)\n"
 		"  F2      pause / resume live updates (and the frame player)\n"
 		"  Del     delete the selected region       Esc  cancel / ends waitkeyboard\n"
+		"  (Backspace only removes the last manual point, it never deletes a region)\n"
 		"Toolbar: drawings (show / hide), flip y, fit, export (PNG / SVG / PDF / JPG / BMP), panel (contrast, ROIs, analysis).\n"
-		"ROI list: select, delete, 'fit circle' on contours / points / freehand (also right click).\n"
+		"ROI list: select (also selects in the figure), delete, clear, 'fit circle' on contours / points / freehand (also right click).\n"
 		"Analysis: averager, integrator, angular average (selected circle), histogram, plus plug-ins.\n");
 	return t;
 }

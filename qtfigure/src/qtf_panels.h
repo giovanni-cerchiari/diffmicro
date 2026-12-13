@@ -107,6 +107,7 @@ private:
 	figure *m_fig;
 	QTreeWidget *m_tree;
 	QPushButton *m_delete, *m_fit, *m_clear;
+	QLabel *m_help = nullptr;
 	bool m_updating = false;
 };
 

@@ -257,6 +257,13 @@ public:
 	const std::vector<std::pair<std::string, roi_action>> &roi_actions() const { return m_roi_actions; }
 	void select_roi(int id);
 	int selected_roi() const { return m_selected_roi; }
+	/*!Regions under a position of the plot widget (pixels), topmost (most recently created) first: inside a circle,
+	rectangle or freehand contour, or within a few pixels of its outline; for contours, point sets and pinned marks
+	within a few pixels of a point. Empty while the drawings are hidden.*/
+	std::vector<int> rois_at(const QPointF &widget_pos) const;
+	/*!The right-click menu of a region (also the one of the ROI list): "fit circle" for point sets, the actions of
+	register_roi_action, "delete". For curves / bars / texts of the list: "delete" only. Blocks until closed.*/
+	void exec_roi_menu(int id, const QPoint &global_pos);
 	/*!Shows / hides all the drawn items (ID_BUTTON_OVERLAY "drawings")*/
 	void set_overlays_visible(bool on);
 	bool overlays_visible() const { return m_overlays_visible; }
@@ -363,6 +370,8 @@ private:
 	bool handle_mouse_release(QMouseEvent *ev);
 	bool handle_wheel(QWheelEvent *ev);
 	bool find_handle(const QPointF &pix, int &roi_id, int &k) const;
+	void click_select(const QPointF &pix);
+	void right_click(const QPointF &pix, const QPoint &global_pos);
 	bool handle_key(int key);
 	void replot_queued();
 	void replot_now();
@@ -415,9 +424,12 @@ private:
 	// interaction
 	int m_mouse_mode = MOUSE_DRAWING;
 	int m_tool = TOOL_CIRCLE;
-	enum drag_kind { DRAG_NONE, DRAG_PAN, DRAG_NEW_CIRCLE, DRAG_NEW_RECT, DRAG_NEW_POLYGON, DRAG_EDIT, DRAG_ZOOM_RECT, DRAG_PLOT_CLICK };
+	enum drag_kind { DRAG_NONE, DRAG_PAN, DRAG_NEW_CIRCLE, DRAG_NEW_RECT, DRAG_NEW_POLYGON, DRAG_EDIT, DRAG_ZOOM_RECT, DRAG_PLOT_CLICK,
+		DRAG_RIGHT_CLICK };
 	drag_kind m_drag = DRAG_NONE;
 	QPointF m_press_pix;
+	double m_max_move = 0.0;          // largest distance (pixels) from the press during the drag
+	QPointF m_last_click_pix{ -1e9, -1e9 };  // last selecting click (repeated click: next region underneath)
 	double m_press_data[2] = { 0, 0 };
 	double m_press_range_x[2] = { 0, 0 }, m_press_range_y[2] = { 0, 0 };
 	int m_edit_roi = -1;

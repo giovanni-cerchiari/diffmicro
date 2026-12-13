@@ -16,6 +16,7 @@ This file is part of qtfigure (diffmicro project), GNU GPL v3 or later (see LICE
 #include <QHBoxLayout>
 #include <QKeyEvent>
 #include <QLabel>
+#include <QMenu>
 #include <QScreen>
 #include <QSvgGenerator>
 #include <QTabWidget>
@@ -29,6 +30,11 @@ This file is part of qtfigure (diffmicro project), GNU GPL v3 or later (see LICE
 #include <sstream>
 
 namespace qtfigure {
+
+namespace {
+/*!a press and release closer than this (screen pixels, largest distance during the drag) is a click, not a drag*/
+const double CLICK_TOLERANCE = 4.0;
+}
 
 std::string snapshot_folder("./");
 unsigned int snapshot_sequential_number(0);
@@ -1792,6 +1798,114 @@ bool figure::find_handle(const QPointF &pix, int &roi_id, int &k) const
 	return roi_id >= 0;
 }
 
+std::vector<int> figure::rois_at(const QPointF &pix) const
+{
+	std::vector<int> hits;
+	if (!m_overlays_visible) return hits;
+	const double tol = 5.0;
+	auto dist_segment = [](const QPointF &p, const QPointF &a, const QPointF &b) {
+		const QPointF ab = b - a, ap = p - a;
+		const double l2 = ab.x() * ab.x() + ab.y() * ab.y();
+		double t = (l2 > 0) ? (ap.x() * ab.x() + ap.y() * ab.y()) / l2 : 0.0;
+		t = std::max(0.0, std::min(1.0, t));
+		const QPointF q = a + ab * t;
+		return std::hypot(p.x() - q.x(), p.y() - q.y());
+	};
+	for (auto it = m_rois.rbegin(); it != m_rois.rend(); ++it)
+	{
+		const roi &r = *it;
+		bool hit = false;
+		switch (r.type)
+		{
+		case ROI_CIRCLE:
+		{
+			// the circle as drawn (an ellipse on the screen if the axes have different scales)
+			const double rad = r.radius();
+			const QPointF c = data_to_widget(r.pts[0].x, r.pts[0].y);
+			const QPointF a = data_to_widget(r.pts[0].x - rad, r.pts[0].y - rad), b = data_to_widget(r.pts[0].x + rad, r.pts[0].y + rad);
+			const double rx = std::max(0.5, std::fabs(b.x() - a.x()) / 2), ry = std::max(0.5, std::fabs(b.y() - a.y()) / 2);
+			const double dx = (pix.x() - c.x()) / rx, dy = (pix.y() - c.y()) / ry;
+			const double e = std::sqrt(dx * dx + dy * dy);
+			hit = (e <= 1.0) || (std::fabs(e - 1.0) * std::min(rx, ry) <= tol);
+			break;
+		}
+		case ROI_RECTANGLE:
+		{
+			const QPointF a = data_to_widget(r.pts[0].x, r.pts[0].y), b = data_to_widget(r.pts[1].x, r.pts[1].y);
+			hit = pix.x() >= std::min(a.x(), b.x()) - tol && pix.x() <= std::max(a.x(), b.x()) + tol &&
+				pix.y() >= std::min(a.y(), b.y()) - tol && pix.y() <= std::max(a.y(), b.y()) + tol;
+			break;
+		}
+		case ROI_POLYGON:
+		{
+			std::vector<point> poly;
+			poly.reserve(r.pts.size());
+			for (const point &p : r.pts) { const QPointF q = data_to_widget(p.x, p.y); poly.push_back({ q.x(), q.y() }); }
+			hit = point_in_polygon(pix.x(), pix.y(), poly);
+			for (size_t k = 0; !hit && k < poly.size(); ++k)
+			{
+				const point &p0 = poly[k], &p1 = poly[(k + 1) % poly.size()];
+				hit = dist_segment(pix, QPointF(p0.x, p0.y), QPointF(p1.x, p1.y)) <= tol;
+			}
+			break;
+		}
+		default:
+			// contours, point sets, pinned marks: near one of the points
+			for (const point &p : r.pts)
+			{
+				const QPointF q = data_to_widget(p.x, p.y);
+				if (std::hypot(q.x() - pix.x(), q.y() - pix.y()) <= tol + 1.0) { hit = true; break; }
+			}
+			break;
+		}
+		if (hit) hits.push_back(r.id);
+	}
+	return hits;
+}
+
+void figure::click_select(const QPointF &pix)
+{
+	const std::vector<int> hits = rois_at(pix);
+	const bool same_place = std::hypot(pix.x() - m_last_click_pix.x(), pix.y() - m_last_click_pix.y()) < CLICK_TOLERANCE;
+	m_last_click_pix = pix;
+	rebuild_overlay_items();   // removes the shape of the press
+	if (hits.empty()) { select_roi(-1); return; }
+	int id = hits.front();
+	auto cur = std::find(hits.begin(), hits.end(), m_selected_roi);
+	// a repeated click at the same place: the next region underneath (cycles)
+	if (same_place && cur != hits.end()) id = (cur + 1 == hits.end()) ? hits.front() : *(cur + 1);
+	select_roi(id);
+}
+
+void figure::right_click(const QPointF &pix, const QPoint &global_pos)
+{
+	const std::vector<int> hits = rois_at(pix);
+	if (hits.empty()) return;
+	// the selected region if it is under the cursor (chosen by repeated clicks), else the topmost
+	const int id = (std::find(hits.begin(), hits.end(), m_selected_roi) != hits.end()) ? m_selected_roi : hits.front();
+	if (id != m_selected_roi) select_roi(id);
+	exec_roi_menu(id, global_pos);
+}
+
+void figure::exec_roi_menu(int id, const QPoint &global_pos)
+{
+	QMenu menu(this);
+	roi *r = find_roi(id);
+	QAction *fit = nullptr;
+	if (r && r->point_set()) fit = menu.addAction("fit circle");
+	std::vector<QAction *> user;
+	if (r)
+		for (auto &ra : m_roi_actions) user.push_back(menu.addAction(QString::fromStdString(ra.first)));
+	QAction *del = menu.addAction("delete");
+	QAction *chosen = menu.exec(global_pos);
+	if (!chosen) return;
+	if (chosen == fit) fit_circle(id);
+	else if (chosen == del) erase_overlay(id);
+	else
+		for (size_t k = 0; k < user.size(); ++k)
+			if (chosen == user[k]) { auto fn = m_roi_actions[k].second; fn(*this, id); }
+}
+
 bool figure::handle_mouse_press(QMouseEvent *ev)
 {
 	m_plot->setFocus();
@@ -1807,7 +1921,14 @@ bool figure::handle_mouse_press(QMouseEvent *ev)
 	const Qt::KeyboardModifiers mods = ev->modifiers();
 	const bool ctrl = mods & Qt::ControlModifier, shift = mods & Qt::ShiftModifier;
 
-	if (Qt::RightButton == ev->button() || Qt::MiddleButton == ev->button())
+	m_max_move = 0.0;
+	if (Qt::RightButton == ev->button())
+	{
+		// right click (menu of the region under the cursor) or right drag (pan): decided by the movement
+		m_drag = DRAG_RIGHT_CLICK;
+		return true;
+	}
+	if (Qt::MiddleButton == ev->button())
 	{
 		m_drag = DRAG_PAN;
 		return true;
@@ -1835,6 +1956,7 @@ bool figure::handle_mouse_press(QMouseEvent *ev)
 			return true;
 		}
 	}
+	// the drag tools start a region; released without moving, the press was a click that selects (release)
 	int tool = ctrl ? TOOL_RECTANGLE : m_tool;
 	switch (tool)
 	{
@@ -1857,10 +1979,12 @@ bool figure::handle_mouse_move(QMouseEvent *ev)
 	emit cursor_moved(x, y);
 	if (m_cursor_cb && !m_paused) m_cursor_cb(*this, x, y);
 
+	if (DRAG_NONE != m_drag) m_max_move = std::max(m_max_move, std::hypot(pix.x() - m_press_pix.x(), pix.y() - m_press_pix.y()));
 	switch (m_drag)
 	{
 	case DRAG_PLOT_CLICK:
-		if (std::hypot(pix.x() - m_press_pix.x(), pix.y() - m_press_pix.y()) < 4.0) return true;
+	case DRAG_RIGHT_CLICK:
+		if (m_max_move < CLICK_TOLERANCE) return true;
 		m_drag = DRAG_PAN;
 		// fall through
 	case DRAG_PAN:
@@ -1928,28 +2052,33 @@ bool figure::handle_mouse_release(QMouseEvent *ev)
 	std::vector<point> drawn;
 	drawn.swap(m_drawing);
 	const double moved = std::hypot(pix.x() - m_press_pix.x(), pix.y() - m_press_pix.y());
+	const bool click = std::max(moved, m_max_move) < CLICK_TOLERANCE;
 	switch (d)
 	{
 	case DRAG_PLOT_CLICK:
 		pin_point(x, y);
 		return true;
+	case DRAG_RIGHT_CLICK:
+		right_click(pix, ev->globalPosition().toPoint());
+		return true;
 	case DRAG_NEW_CIRCLE:
-		if (moved >= 2.0)
+		if (!click)
 		{
 			double dx = x - drawn[0].x, dy = y - drawn[0].y;
 			int id = add_circle(drawn[0].x, drawn[0].y, std::sqrt(dx * dx + dy * dy));
 			if (roi *r = find_roi(id)) r->pts[1] = { x, y };
 			emit_overlays_changed();
 		}
-		else { rebuild_overlay_items(); replot_queued(); }
+		else click_select(pix);
 		return true;
 	case DRAG_NEW_RECT:
-		if (moved >= 2.0) add_rectangle(drawn[0].x, drawn[0].y, x, y);
-		else { rebuild_overlay_items(); replot_queued(); }
+		if (!click) add_rectangle(drawn[0].x, drawn[0].y, x, y);
+		else click_select(pix);
 		return true;
 	case DRAG_NEW_POLYGON:
 		drawn.push_back({ x, y });
-		if (drawn.size() >= 3) add_polygon(drawn);
+		if (click) click_select(pix);
+		else if (drawn.size() >= 3) add_polygon(drawn);
 		else { rebuild_overlay_items(); replot_queued(); }
 		return true;
 	case DRAG_ZOOM_RECT:

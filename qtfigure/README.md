@@ -74,9 +74,16 @@ waitkeyboard(10);                                  // programs without their own
 
 Mouse (drawing mode, default): drag = circle (or the toolbar tool: rect, freehand, iso, points), Ctrl+drag = rectangle,
 Shift+click = iso-value contour, Ctrl+Shift+click = manual point; drag a handle to edit a region; right/middle drag = pan,
-wheel = zoom at the cursor. Plot mode (toolbar): click = pinned read-out (curves: nearest data point), drag = pan,
-Ctrl+drag = zoom to a rectangle. Keys: + / - zoom, F1 numbered snapshot, F2 pause / resume, Backspace / Enter remove the
-last / commit the manual points, Del deletes the selected region, Esc ends `waitkeyboard`. The status line shows
+wheel = zoom at the cursor. A left click (press and release less than 4 screen pixels apart) on a region selects it:
+inside a circle, rectangle or freehand contour or within 5 pixels of its outline, within 6 pixels of a point of a
+contour, point set or pinned mark; overlapping regions: the most recently created first, a repeated click at the same
+place selects the next one underneath (cycles); a click on an empty place deselects. This holds for the drag tools
+(circle, rect, freehand); with the iso and points tools a click keeps creating a contour / point. The selection is the
+one of the ROI list (both ways). A right click (no drag) on a region opens the menu of the ROI list (fit circle for
+contours / points / freehand, the `register_roi_action` actions, delete); a right drag pans. Plot mode (toolbar):
+click = pinned read-out (curves: nearest data point), drag = pan, Ctrl+drag = zoom to a rectangle. Keys: + / - zoom,
+F1 numbered snapshot, F2 pause / resume, Backspace / Enter remove the last / commit the manual points (Backspace never
+deletes a region), Del deletes the selected region, Esc ends `waitkeyboard`. The status line shows
 x, y, the pixel [i, j] and the values of all channels under the cursor.
 
 ## Mapping from display_opencv
@@ -177,9 +184,9 @@ and `diffmicro_display_opencv.cpp`; every row of the parity table of the GUI pla
 | Manual points: Ctrl+Shift+click, Backspace, Enter (mouse_opencv, keyboard_opencv) | done | also with the "points" tool |
 | Zoom to rectangle in plot mode (Ctrl+drag, mouse_opencv::on_release) | done | |
 | Click to pin a point (plan) | done (new) | plot mode; curves: nearest data point |
-| Overlay selection colours (overlay_opencv::select) | done | selected region magenta with handles |
-| History window: list, value per overlay, click deletes (window_history_opencv) | done | ROI list panel with statistics; delete by button / Del / menu (a plain click no longer deletes) |
-| Right click on a contour: circle fit (history_right_click_on_contour_fit_a_circle, circonference_fit) | done | "fit circle" button and menu, on contours, points and freehand; algorithm ported |
+| Overlay selection colours (overlay_opencv::select) | done | selected region magenta with handles; selected by a click inside / on the outline |
+| History window: list, value per overlay, click deletes (window_history_opencv) | done | ROI list panel with statistics; delete by button / Del / right-click menu (a plain click no longer deletes); list and figure selection kept in sync; a click on a region in the figure selects it (repeated click: the next one underneath), a right click on it opens the list menu |
+| Right click on a contour: circle fit (history_right_click_on_contour_fit_a_circle, circonference_fit) | done | "fit circle" button and menu (ROI list, or right click on the region in the figure), on contours, points and freehand; algorithm ported |
 | Replaceable right-click function (`history_right_click_on_contour`) | done | `register_roi_action` |
 | Keys + / - (window size x 1.1 / 0.9) (keyboard_opencv) | partial | zoom the view x 1.25 (the window is resized by the window manager) |
 | F1 numbered snapshot `snapshotNNN.bmp` in `snapshot_folder` | done | PNG by default (`snapshot_format`), export dialog PNG / SVG / PDF / JPG / BMP |

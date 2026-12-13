@@ -9,6 +9,12 @@ Reference values: roi_reference.txt, computed with numpy by make_roi_reference.p
 #include <QDir>
 #include <QImage>
 #include <QThread>
+#include <QMenu>
+#include <QTabWidget>
+#include <QTimer>
+#include <QToolBar>
+#include <QTreeWidget>
+#include <QPushButton>
 
 #include "qtfigure.h"
 #include "qcustomplot.h"
@@ -158,6 +164,42 @@ void key(figure &f, int k)
 	QKeyEvent ev(QEvent::KeyPress, k, Qt::NoModifier);
 	QApplication::sendEvent(f.plot_widget(), &ev);
 }
+
+/*!click (press + release at the same place) at data coordinates*/
+void click(figure &f, double x, double y, Qt::MouseButton b = Qt::LeftButton, Qt::KeyboardModifiers mods = Qt::NoModifier)
+{
+	mouse(f, QEvent::MouseButtonPress, x, y, b, b, mods);
+	mouse(f, QEvent::MouseButtonRelease, x, y, b, Qt::NoButton, mods);
+}
+
+/*!Runs fn; if a popup menu opens meanwhile, returns the texts of its actions and triggers the one named choose (closes
+it if none). An empty list: no menu was opened.*/
+QStringList with_popup(const QString &choose, const std::function<void()> &fn)
+{
+	QStringList texts;
+	QTimer t;
+	t.setInterval(20);
+	QObject::connect(&t, &QTimer::timeout, [&]() {
+		QMenu *m = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+		if (!m) return;
+		t.stop();
+		QAction *c = nullptr;
+		for (QAction *a : m->actions())
+		{
+			texts << a->text();
+			if (a->text() == choose) c = a;
+		}
+		if (c) { m->setActiveAction(c); QTest::keyClick(m, Qt::Key_Return); }
+		else m->close();
+	});
+	t.start();
+	fn();
+	t.stop();
+	return texts;
+}
+
+/*!id of the region selected in the ROI list (-1: none)*/
+int list_selection(figure &f) { return f.rois_panel()->selected_id(); }
 
 } // namespace
 
@@ -1047,6 +1089,140 @@ private slots:
 		f.set_overlays_visible(false);
 		QVERIFY(!f.plot_widget()->layer("rois")->visible());
 		f.set_overlays_visible(true);
+	}
+
+	void click_selects_regions()
+	{
+		std::vector<double> img = test_image();
+		figure &f = figure_by_name("select");
+		f.resize(1000, 800);
+		f.bind(DIMX, DIMY, img.data());
+		f.show();
+		QVERIFY(QTest::qWaitForWindowExposed(&f));
+		f.refresh();
+		const int c = f.add_circle(30, 20, 10);
+		const int r = f.add_rectangle(3, 3, 15, 12);
+		const int p = f.add_polygon({ { 45, 30 }, { 57, 30 }, { 57, 42 }, { 45, 42 } });
+		const int pts = f.add_points({ { 5, 35 }, { 10, 40 } });
+		const int pin = f.pin_point(20, 42);
+		QVERIFY(f.selected_roi() != c);
+		const size_t n = f.rois().size();
+		// click inside a circle (away from its handles), a rectangle, a freehand contour; near points, a pin
+		click(f, 33, 24);
+		QCOMPARE(f.selected_roi(), c);
+		QCOMPARE(list_selection(f), c);
+		click(f, 9, 8);
+		QCOMPARE(f.selected_roi(), r);
+		QCOMPARE(list_selection(f), r);
+		click(f, 50, 37);
+		QCOMPARE(f.selected_roi(), p);
+		click(f, 10.2, 40.2);
+		QCOMPARE(f.selected_roi(), pts);
+		click(f, 20.1, 41.9);
+		QCOMPARE(f.selected_roi(), pin);
+		// near the outline of the circle, just outside (2 pixels)
+		const QPointF rim = f.data_to_widget(30, 10);
+		mouse_px(f, QEvent::MouseButtonPress, rim + QPointF(0, -2), Qt::LeftButton, Qt::LeftButton);
+		mouse_px(f, QEvent::MouseButtonRelease, rim + QPointF(0, -2), Qt::LeftButton, Qt::NoButton);
+		QCOMPARE(f.selected_roi(), c);
+		// a click on the empty image deselects (image and list)
+		click(f, 40, 5);
+		QCOMPARE(f.selected_roi(), -1);
+		QCOMPARE(list_selection(f), -1);
+		QCOMPARE(f.rois().size(), n);   // clicks create nothing
+		// a small jitter is still a click; a drag inside a circle draws a new circle
+		mouse(f, QEvent::MouseButtonPress, 33, 24, Qt::LeftButton, Qt::LeftButton);
+		mouse_px(f, QEvent::MouseMove, f.data_to_widget(33, 24) + QPointF(2, 1), Qt::NoButton, Qt::LeftButton);
+		mouse_px(f, QEvent::MouseButtonRelease, f.data_to_widget(33, 24) + QPointF(2, 1), Qt::LeftButton, Qt::NoButton);
+		QCOMPARE(f.selected_roi(), c);
+		QCOMPARE(f.rois().size(), n);
+		drag(f, 33, 24, 36, 24);
+		QCOMPARE(f.rois().size(), n + 1);
+		QCOMPARE(f.rois().back().type, (int)(ROI_CIRCLE));
+		QVERIFY(std::fabs(f.rois().back().radius() - 3) < 0.3);
+		// list -> figure
+		const int newest = f.rois().back().id;
+		for (int k = 0; k < f.rois_panel()->tree()->topLevelItemCount(); ++k)
+			if (f.rois_panel()->tree()->topLevelItem(k)->data(0, Qt::UserRole).toInt() == r)
+				f.rois_panel()->tree()->setCurrentItem(f.rois_panel()->tree()->topLevelItem(k));
+		QCOMPARE(f.selected_roi(), r);
+		// overlapping regions: the most recent first, a repeated click at the same place cycles
+		f.erase_overlay(newest);
+		const int c2 = f.add_circle(32, 22, 9);
+		click(f, 27, 25);
+		QCOMPARE(f.selected_roi(), c2);
+		click(f, 27, 25);
+		QCOMPARE(f.selected_roi(), c);
+		QCOMPARE(list_selection(f), c);
+		click(f, 27, 25);
+		QCOMPARE(f.selected_roi(), c2);
+		std::vector<int> under = f.rois_at(f.data_to_widget(27, 25));
+		QCOMPARE((int)(under.size()), 2);
+		QCOMPARE(under[0], c2);
+		// hidden drawings cannot be selected
+		f.set_overlays_visible(false);
+		click(f, 9, 8);
+		QCOMPARE(f.selected_roi(), -1);
+		f.set_overlays_visible(true);
+		// Del deletes the selected region; Backspace does not (it removes manual points only)
+		click(f, 9, 8);
+		QCOMPARE(f.selected_roi(), r);
+		key(f, Qt::Key_Backspace);
+		QVERIFY(f.find_roi(r));
+		key(f, Qt::Key_Delete);
+		QVERIFY(!f.find_roi(r));
+		QCOMPARE(f.selected_roi(), -1);
+		// iso-value contour: a click on one of its points
+		const int iso = f.add_contour(img[5 * DIMX + 40]);
+		QVERIFY(iso > 0);
+		const point q = f.find_roi(iso)->pts[f.find_roi(iso)->pts.size() / 2];
+		click(f, q.x, q.y);
+		QCOMPARE(f.selected_roi(), iso);
+		QCOMPARE(list_selection(f), iso);
+	}
+
+	void right_click_menu()
+	{
+		std::vector<double> img = test_image();
+		figure &f = figure_by_name("menu");
+		f.resize(1000, 800);
+		f.bind(DIMX, DIMY, img.data());
+		f.show();
+		QVERIFY(QTest::qWaitForWindowExposed(&f));
+		f.refresh();
+		int user_calls = -1;
+		f.register_roi_action("my action", [&](figure &, int id) { user_calls = id; });
+		const int c = f.add_circle(30, 20, 10);
+		const int pts = f.add_points({ { 5, 35 }, { 10, 40 }, { 14, 36 } });
+		// circle: user action and delete (no fit); the region becomes selected
+		QStringList t = with_popup("my action", [&]() { click(f, 33, 24, Qt::RightButton); });
+		QCOMPARE(t, QStringList({ "my action", "delete" }));
+		QCOMPARE(user_calls, c);
+		QCOMPARE(f.selected_roi(), c);
+		// point set: fit circle as in the list
+		t = with_popup("fit circle", [&]() { click(f, 10, 40, Qt::RightButton); });
+		QCOMPARE(t, QStringList({ "fit circle", "my action", "delete" }));
+		QCOMPARE(f.rois().back().type, (int)(ROI_CIRCLE));
+		QCOMPARE(QString::fromStdString(f.rois().back().label), QString("fit of #%1").arg(pts));
+		// delete from the menu
+		t = with_popup("delete", [&]() { click(f, 33, 24, Qt::RightButton); });
+		QVERIFY(t.contains("delete"));
+		QVERIFY(!f.find_roi(c));
+		// the list offers the same menu
+		QTreeWidget *tree = f.rois_panel()->tree();
+		QTreeWidgetItem *item = nullptr;
+		for (int k = 0; k < tree->topLevelItemCount(); ++k)
+			if (tree->topLevelItem(k)->data(0, Qt::UserRole).toInt() == pts) item = tree->topLevelItem(k);
+		QVERIFY(item);
+		t = with_popup("", [&]() { emit tree->customContextMenuRequested(tree->visualItemRect(item).center()); });
+		QCOMPARE(t, QStringList({ "fit circle", "my action", "delete" }));
+		// right click on the empty image: no menu; right drag pans without a menu
+		t = with_popup("", [&]() { click(f, 45, 5, Qt::RightButton); });
+		QVERIFY(t.isEmpty());
+		const double before = f.plot_widget()->xAxis->range().center();
+		t = with_popup("", [&]() { drag(f, 10, 40, 0, 40, Qt::RightButton); });
+		QVERIFY(t.isEmpty());
+		QVERIFY(std::fabs(f.plot_widget()->xAxis->range().center() - before - 10) < 0.3);
 	}
 
 	// ---------------------------------------------------------------------------------------- plots

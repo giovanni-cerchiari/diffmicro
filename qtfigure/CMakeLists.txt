@@ -83,6 +83,7 @@ if(QTFIGURE_BUILD_TESTS)
     "registry:registry_by_name_and_id,figure_grid_ids,delete_all_figures"
     "frame_player:frame_player_stepping,frame_player_playing,volume_movie_api"
     "interaction:mouse_draw_rois,keys_points_zoom_pause,plot_mode_pin_and_zoom,edit_roi_handles"
+    "selection:click_selects_regions,right_click_menu"
     "plots:scatter_bars_legend_log,texts_and_axes,analysis_plugins"
     "threads:thread_safe_updates,pause_defers_updates")
   foreach(group ${QTFIGURE_TEST_GROUPS})
