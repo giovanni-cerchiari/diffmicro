@@ -120,6 +120,7 @@ diffmicro_user_interface::diffmicro_user_interface()
 	nthread_gpu = 1024;
 	RAM = (INDEX)(1) << 30;
 	RAM = (INDEX)(1) << 27;
+	n_files_in_folder = 0;
 	//useri.hardware = HARDWARE_GPU,
 
 	// default init
@@ -566,6 +567,8 @@ static void run_configuration_window(std::string file_ui)
 	bool flg;
 	std::string file_check;
 
+	// --set overrides apply to the file given on the command line only, not to the values edited in the window
+	useri.cfg_overrides.clear();
 	useri.init_gui();
 	useri.variables_to_gui();
 	flg = false;

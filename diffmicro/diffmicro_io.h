@@ -45,6 +45,8 @@ This functions are written for diffmicro.exe application.
 #include <vector>
 #include <list>
 #include <string>
+#include <map>
+#include <utility>
 #include <sstream>
 #include <cstdio>
 #include "global_define.h"
@@ -212,6 +214,15 @@ filenum.num will be the last number readable in the string file
 void file_num_assign(std::string &file, file_num &filenum);
 
 
+/*!One field of a configuration file as read (values split at white space, except paths), and where it came from
+("line 7" or "--set").*/
+struct diffmicro_cfg_field
+{
+	std::vector<std::string> values;
+	std::string text; // everything after the field name (used for paths, which may contain spaces)
+	std::string where;
+};
+
 /*!
 This class is written for diffmicro application.
 This class stores all the user preferences about the execution of the program.
@@ -340,6 +351,14 @@ class diffmicro_user_interface
 		*/
 		bool load(std::string file_ui);
 
+		/*!Field overrides from the command line (--set field=value), applied by load() after reading the file.
+		Cleared when the interactive configuration window takes over.*/
+		std::vector< std::pair<std::string, std::string> > cfg_overrides;
+		/*!Error messages of the last load() (also written to std::cerr), one per problem found*/
+		std::vector<std::string> load_errors;
+		/*!Number of image files found in path_images (before the images_interval crop)*/
+		INDEX n_files_in_folder;
+
 #ifdef DIFFMICRO_WITH_OPENCV_GUI
 		/*!writes the values of the configuration window to file*/
 		bool save(std::string filename = "");
@@ -398,6 +417,12 @@ private:
 #endif
 
 	bool adjust_time_spacing(std::vector<std::string> &file_list, std::vector<MY_REAL> time_input, MY_REAL time_step, std::vector<bool> &flg_valid_image);
+
+	/*!The single validation of a configuration (called by load() once all the fields of the file and of --set are known):
+	form and range of every value, existence of the folders and files, consistency between the fields, then the derived
+	values (file list cropped to images_interval, number_of_averages, delay_max, output file names).
+	Every problem is reported with the field and the line (or "--set"); returns false if there is any.*/
+	bool validate_config(const std::string &file_ui, const std::map<std::string, diffmicro_cfg_field> &raw);
 
 	void translate();
 
