@@ -47,7 +47,7 @@ The number of image decoding threads is `NUMBER_THREAD_CPU`.
 On Linux the screen size used to place the windows is read from the environment variables `DIFFMICRO_SCREEN_WIDTH` and `DIFFMICRO_SCREEN_HEIGHT` (default 1920x1080).
 
 **Input** 
-The input image should be sequentially named (ex: image_0000, image_0001... image_0010, ...) and placed into the same folder with no other file. Accepted image types are TIFF, PNG, JPG. The maximum bit depth accepted is 16-bit. Above 16-bit depth the behaviour of the program is undefined.
+The input image should be sequentially named (ex: image_0000, image_0001... image_0010, ...) and placed into the same folder with no other file. Accepted image types are TIFF, PNG, JPG. Grayscale images of 8 or 16 bit per pixel are accepted. All the images of a series must have the size and bit depth of the first one: an image that differs (or has another depth) ends the run with an error that names the file and both sizes (exit code 2). The check is made when each image is read, not by `--check`, which reads only the first image.
 
 **Output**
 The program outputs the structure function $`d(m)`$ and their azimuthal average in a dedicated output folder specified by the user.

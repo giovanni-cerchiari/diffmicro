@@ -286,12 +286,15 @@ static int diffmicro_main(int argc, char* argv[])
 
 	//load_binary_image(useri.file_list[0], dimy, dimx, false, im);
 	//std::string path = "C:\\samples\\performance_image 512\\pippo_0000.tif";
+	// the first image fixes the size and depth of the series (load_image checks the others)
+	load_image_reset_reference();
 	if (false == load_image(useri.file_list[0], dimy, dimx, false, im, false))
 		run_fail("cannot read the first image " + useri.file_list[0]);
 	if (useri.flg_graph_mode)
 		open_graph_mode(dimx, dimy, useri.file_list.size());
 	im = new unsigned short[dimx*dimy];
-	load_image(useri.file_list[0], dimy, dimx, true, im, useri.flg_graph_mode);
+	if (false == load_image(useri.file_list[0], dimy, dimx, true, im, useri.flg_graph_mode))
+		run_fail("cannot read the first image " + useri.file_list[0]);
 
 	if (!useri.flg_execution_mode) 
 	{

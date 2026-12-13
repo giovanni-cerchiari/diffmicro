@@ -572,8 +572,15 @@ information
 */
 bool load_binary_image(std::string &filename, INDEX &dimy, INDEX &dimx, bool read_im, unsigned short im[], bool flg_display = false);
 
-/*!Load any grayscale image format to matrix of unsigned char using opencv*/
+/*!Load any grayscale image format (8 or 16 bit per pixel) into im[] (unsigned short, dimx * dimy) using opencv.
+The first image loaded after load_image_reset_reference() fixes the size and pixel depth of the series. With
+read_im == true an image of a different size or depth (it would not fit im[]), or with an unsupported depth, is not
+copied: the function prints an error with both sizes and returns false (the callers end the run with code 2).
+Thread safe once the reference is set (only read afterwards).*/
 bool load_image(std::string &filename, INDEX &dimy, INDEX &dimx, bool read_im, unsigned short im[], bool flg_display = false);
+/*!The next image loaded by load_image becomes the reference (size and depth) for the following ones (main, before
+the first image of the run).*/
+void load_image_reset_reference();
 
 
 bool get_file_lines_number(std::string filename, INDEX &n_lines);

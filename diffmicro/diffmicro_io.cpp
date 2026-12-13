@@ -343,51 +343,76 @@ void write_power_spectra(INDEX start_dist, INDEX npw, INDEX dimy, INDEX dimx, ST
 		}
 }
 
+// size and depth of the first image of the series (load_image_reset_reference)
+static bool s_ref_image_set = false;
+static int s_ref_image_rows = 0, s_ref_image_cols = 0;
+static size_t s_ref_image_elem = 0;
+static std::string s_ref_image_file;
+
+void load_image_reset_reference()
+{
+	s_ref_image_set = false;
+}
+
+static std::string image_geometry_text(int cols, int rows, size_t elem)
+{
+	return std::to_string(cols) + " x " + std::to_string(rows) + " pixels, " + std::to_string(8 * elem) + " bit";
+}
+
 bool load_image(std::string &filename, INDEX &dimy, INDEX &dimx, bool read_im, unsigned short im[], bool flg_display)
 {
-	//int Binary = 1;
-	FILE* file_bin;
 	INDEX i, j;
 	cv::Mat img_cv;
-	int nb_val_lues;
-	
-	/*dimx = 512;
-	dimy = 512;
-	if ((true == read_im) && (Binary == 1)) {
-		file_bin = fopen(filename.c_str(), "rb");
-		if (file_bin == NULL)
-			std::cout << "ERROR" << std::endl;
-		nb_val_lues = fread(im, sizeof(unsigned short), dimx*dimy, file_bin);
-		fclose(file_bin);
+
+	img_cv = cv::imread(filename, cv::IMREAD_ANYDEPTH);
+
+	if (!img_cv.data)                              // Check for invalid input
+	{
+		std::cerr << "Could not open or find image : " << filename << std::endl;
+		return false;
 	}
-	else {
-		if (Binary != 1) {*/
-			img_cv = cv::imread(filename, cv::IMREAD_ANYDEPTH);
 
-			if (!img_cv.data)                              // Check for invalid input
-			{
-				std::cerr << "Could not open or find image : " << filename << std::endl;
-				return false;
-			}
+	if (false == s_ref_image_set)
+	{
+		s_ref_image_set = true;
+		s_ref_image_rows = img_cv.rows;
+		s_ref_image_cols = img_cv.cols;
+		s_ref_image_elem = img_cv.elemSize();
+		s_ref_image_file = filename;
+	}
 
-			//std::cerr << "img_cv.elemSize() = " << img_cv.elemSize() << std::endl;
-
-			dimx = img_cv.cols;
-			dimy = img_cv.rows;
-			if ((true == read_im) && (1 == img_cv.elemSize()))
-			{
-				for (j = 0; j < img_cv.rows; ++j)
-					for (i = 0; i < img_cv.cols; ++i)
-						im[j * dimx + i] = (unsigned short)(img_cv.data[j * img_cv.step[0] + i]);
-			}
-			if ((true == read_im) && (2 == img_cv.elemSize()))
-			{
-				for (j = 0; j < img_cv.rows; ++j)
-					for (i = 0; i < img_cv.cols; ++i)
-						im[j * dimx + i] = *((unsigned short*)(&(img_cv.data[j * img_cv.step[0] + i * img_cv.step[1]])));
-			}
-	//	}
-	//}
+	dimx = img_cv.cols;
+	dimy = img_cv.rows;
+	if (true == read_im)
+	{
+		// im[] has the size of the first image: anything else would be written past its end (or not at all)
+		if ((1 != img_cv.elemSize()) && (2 != img_cv.elemSize()))
+		{
+			std::cerr << "error : image " << filename << " has " << 8 * img_cv.elemSize()
+				<< " bit per pixel : only 8 and 16 bit grayscale images are supported" << std::endl;
+			return false;
+		}
+		if ((img_cv.rows != s_ref_image_rows) || (img_cv.cols != s_ref_image_cols) || (img_cv.elemSize() != s_ref_image_elem))
+		{
+			std::cerr << "error : image " << filename << " is " << image_geometry_text(img_cv.cols, img_cv.rows, img_cv.elemSize())
+				<< ", the first image of the series (" << s_ref_image_file << ") is "
+				<< image_geometry_text(s_ref_image_cols, s_ref_image_rows, s_ref_image_elem)
+				<< " : all the images must have the same size and depth" << std::endl;
+			return false;
+		}
+	}
+	if ((true == read_im) && (1 == img_cv.elemSize()))
+	{
+		for (j = 0; j < img_cv.rows; ++j)
+			for (i = 0; i < img_cv.cols; ++i)
+				im[j * dimx + i] = (unsigned short)(img_cv.data[j * img_cv.step[0] + i]);
+	}
+	if ((true == read_im) && (2 == img_cv.elemSize()))
+	{
+		for (j = 0; j < img_cv.rows; ++j)
+			for (i = 0; i < img_cv.cols; ++i)
+				im[j * dimx + i] = *((unsigned short*)(&(img_cv.data[j * img_cv.step[0] + i * img_cv.step[1]])));
+	}
 	if (true == flg_display) display_read(im);
 	return true;
 }
