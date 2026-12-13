@@ -281,7 +281,12 @@ void figure::bind(unsigned int dimx, unsigned int dimy, const double *img, unsig
 	}
 	m_image[channel] = img;
 	if (channel == m_dimc) m_dimc = channel + 1;
-	if (!m_act_panel->isChecked() && nullptr == parentWidget()) m_act_panel->setChecked(true);
+	// a top-level image figure opens its side panel once (the user may close it; later binds leave it closed)
+	if (!m_panel_auto_opened && nullptr == parentWidget())
+	{
+		m_panel_auto_opened = true;
+		m_act_panel->setChecked(true);
+	}
 }
 
 void figure::unbind()
@@ -907,7 +912,7 @@ void figure::apply_plots()
 		std::pair<QCPErrorBars *, QCPErrorBars *> *eb = nullptr;
 		for (auto &p : m_errbar_map) if (p.first == s) eb = &p.second;
 		const double *errs[2] = { s->errx, s->erry };
-		if ((s->errx || s->erry) && s->x)
+		if (s->errx || s->erry)
 		{
 			if (!eb)
 			{

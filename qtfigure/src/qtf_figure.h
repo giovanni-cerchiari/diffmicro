@@ -380,6 +380,7 @@ private:
 	bool m_y_up_set = false;
 	bool m_keep_aspect = true;
 	bool m_view_initialised = false;
+	bool m_panel_auto_opened = false;
 	bool m_user_view = false;
 	QSize m_fit_size;
 	unsigned int m_view_dims[2] = { 0, 0 };

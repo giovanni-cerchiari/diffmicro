@@ -49,7 +49,8 @@ enum bar_type
 /*!A curve y(x), drawn in array order (successor of scatter_opencv).
 Data: either the external arrays x, y (dimpoint values; the figure reads them at every show(), so an external update
 followed by show() redraws the curve, as with the OpenCV library; the memory stays owned by the caller), or, if x is
-nullptr, the vectors xdata / ydata owned by the object. errx / erry (optional, same length) are drawn as error bars.
+nullptr, the vectors xdata / ydata owned by the object. errx / erry (optional, external arrays of the same length,
+also with owned data) are drawn as error bars.
 Non-finite values (and values <= 0 on a log axis) leave a gap.*/
 struct scatter
 {

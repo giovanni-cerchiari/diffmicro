@@ -733,6 +733,11 @@ private slots:
 		figure &n = new_figure(DIMX, DIMY, img.data());
 		QCOMPARE(n.dimx(), DIMX);
 		QVERIFY(n.isVisible()); // offscreen platform
+		// a top-level image figure opens its side panel at the first bind only
+		QVERIFY(n.side_panel_shown());
+		n.show_side_panel(false);
+		n.bind(DIMX, DIMY, img.data());
+		QVERIFY(!n.side_panel_shown());
 		std::vector<unsigned short> raw(12, 7);
 		std::vector<double> buf(12);
 		figure &t = new_figure_t(4, 3, raw.data(), buf.data());
