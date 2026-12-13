@@ -1,0 +1,87 @@
+/*
+This file is part of diffmicro-gui (diffmicro project), GNU GPL v3 or later (see LICENSE of the repository).
+dmgui_backend.h: how a diffmicro process is started and stopped. The GUI talks only to the abstract run_backend:
+version 1 has the local backend (QProcess); a remote backend (ssh, Phase 2.5 of the GUI plan) implements the same
+interface (start = "ssh host diffmicro ...", lines = the ssh output, request_stop = remote kill of the process id).
+*/
+#ifndef DMGUI_BACKEND_H
+#define DMGUI_BACKEND_H
+
+#include <QObject>
+#include <QProcess>
+#include <QString>
+#include <QStringList>
+
+namespace dmgui {
+
+/*!What to start.*/
+struct run_request
+{
+	/*!the diffmicro executable (local path, or the path on the remote host)*/
+	QString program;
+	QStringList arguments;
+	/*!working directory of the process ("" = the GUI's): relative paths of user.txt are resolved there*/
+	QString working_dir;
+};
+
+/*!A way to run diffmicro. One process at a time. Every signal is emitted in the GUI thread.
+Order of the signals of a run: started (or failed_to_start, and nothing else), any number of output_line,
+finished (once; all output lines come before it).*/
+class run_backend : public QObject
+{
+	Q_OBJECT
+public:
+	explicit run_backend(QObject *parent = nullptr) : QObject(parent) {}
+	~run_backend() override {}
+	/*!"local", "ssh <host>", ...*/
+	virtual QString name() const = 0;
+	/*!Starts the process; false if one is running (nothing started).*/
+	virtual bool start(const run_request &req) = 0;
+	/*!Asks the program to stop cleanly (SIGTERM: diffmicro removes its temporary files and exits with code 3).*/
+	virtual void request_stop() = 0;
+	/*!Ends the process at once (SIGKILL): .part files may be left (the next run overwrites them).*/
+	virtual void kill() = 0;
+	virtual bool running() const = 0;
+	/*!process id (0 if none)*/
+	virtual qint64 process_id() const = 0;
+
+signals:
+	void started();
+	void failed_to_start(const QString &reason);
+	/*!one line of the standard output (is_stderr false) or error; without the line end*/
+	void output_line(const QString &line, bool is_stderr);
+	/*!normal_exit false: ended by a signal (crash, kill); exit_code is then meaningless*/
+	void finished(int exit_code, bool normal_exit);
+};
+
+/*!Runs diffmicro on this computer with QProcess.
+Stop: QProcess::terminate(), i.e. SIGTERM on Linux / macOS. On Windows terminate() posts WM_CLOSE, which a console
+program ignores: there a stop ends with kill() after the stop timeout of the controller (untested, no Windows build
+here; diffmicro reacts to Ctrl-Break, which needs the process started in its own console group).*/
+class local_backend : public run_backend
+{
+	Q_OBJECT
+public:
+	explicit local_backend(QObject *parent = nullptr);
+	~local_backend() override;
+	QString name() const override { return "local"; }
+	bool start(const run_request &req) override;
+	void request_stop() override;
+	void kill() override;
+	bool running() const override;
+	qint64 process_id() const override;
+
+private:
+	void read_channel(QProcess::ProcessChannel ch, bool flush);
+	QProcess *m_proc = nullptr;
+	QByteArray m_partial[2];
+	bool m_started = false;
+};
+
+/*!Runs "<program> <args>" synchronously (for short commands such as --version); returns the exit code, -1 if it
+could not be started or timed out. Output: stdout + stderr.*/
+int run_short_command(const QString &program, const QStringList &args, QString &output, int timeout_ms = 5000);
+
+} // namespace dmgui
+
+#endif
