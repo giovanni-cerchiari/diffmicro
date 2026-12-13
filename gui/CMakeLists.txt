@@ -136,6 +136,7 @@ if(DMGUI_BUILD_TESTS)
       "check:inprocess_check"
       "stop:inprocess_stop"
       "alternate:inprocess_and_process_alternate"
+      "graph_mode:graph_mode_live_page"
       "screenshots:live_screenshots")
     foreach(group ${DMGUI_INPROCESS_TEST_GROUPS})
       string(REPLACE ":" ";" parts "${group}")

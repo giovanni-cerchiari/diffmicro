@@ -135,6 +135,7 @@ main_window::main_window(QWidget *parent) : QMainWindow(parent)
 		open_results(folder, base);
 		m_tabs->setCurrentIndex(PAGE_RESULTS);
 	});
+	connect(m_run, &run_panel::live_requested, this, [this]() { if (m_live) m_tabs->setCurrentIndex(PAGE_LIVE); });
 	connect(m_run, &run_panel::busy_changed, this, [this](bool busy) {
 		m_act_run->setEnabled(!busy);
 		m_act_check->setEnabled(!busy);

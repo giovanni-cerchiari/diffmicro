@@ -180,6 +180,8 @@ signals:
 	/*!a run finished with status ok: output folder and output base name*/
 	void results_ready(const QString &folder, const QString &base);
 	void busy_changed(bool busy);
+	/*!a run in this program started with GRAPH_MODE 1 in its configuration: the Live page should be shown*/
+	void live_requested();
 	void diffmicro_path_changed(const QString &path);
 	/*!the host choice changed ("" = this computer)*/
 	void host_changed(const QString &profile_name);

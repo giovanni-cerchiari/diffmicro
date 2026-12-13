@@ -262,10 +262,13 @@ QString field_help(const QString &f)
 		{ "NUMBER_THREAD_GPU", "Threads per block on the GPU (>= 1)." },
 		{ "NUMBER_THREAD_CPU", "CPU threads (also the image decoding threads) (>= 1)." },
 		{ "RAM_CPU", "Memory in bytes for the CPU paths (>= 1)." },
-		{ "GRAPH_MODE", "1: diffmicro opens the old OpenCV graph windows during the run (needs a build with the OpenCV GUI and a "
-		                "display; otherwise a warning and the run continues without graphs)." },
-		{ "start", "0: \"diffmicro user.txt\" opens the old OpenCV configuration window. Runs started from this GUI always "
-		           "run (--set start=1); the field is kept for runs started by hand." },
+		{ "GRAPH_MODE", "Legacy field (graph windows of earlier versions of diffmicro). 1: a run in this program (live views) "
+		                "brings the Live page to the front when it starts. The graphs are shown live for every run in this "
+		                "program, whatever this field; the diffmicro program and separate / remote runs show no graphs "
+		                "(GRAPH_MODE 1: a warning in the log, the run proceeds)." },
+		{ "start", "Legacy field (configuration window of earlier versions). 0: \"diffmicro user.txt\" refuses to run the file "
+		           "(exit code 1, it points to diffmicro-gui). Runs started from this GUI always run (--set start=1); "
+		           "write 1 for runs started by hand." },
 	};
 	return h.value(f);
 }
@@ -319,9 +322,9 @@ config_form::config_form(config_model *model, QWidget *parent) : QWidget(parent)
 	add_line_field(g_hw, "NUMBER_THREAD_GPU", "NUMBER_THREAD_GPU", "", true, 0);
 	add_line_field(g_hw, "NUMBER_THREAD_CPU", "NUMBER_THREAD_CPU", "", true, 0);
 	add_line_field(g_hw, "RAM_CPU", "RAM_CPU", "", true, 0);
-	QFormLayout *g_old = group("Old OpenCV interface of diffmicro");
-	add_flag_field(g_old, "GRAPH_MODE", "GRAPH_MODE", "graph windows during the run");
-	add_flag_field(g_old, "start", "start", "run at once (0: configuration window)");
+	QFormLayout *g_old = group("Legacy fields (windows of earlier versions)");
+	add_flag_field(g_old, "GRAPH_MODE", "GRAPH_MODE", "show the Live page when a run in this program starts");
+	add_flag_field(g_old, "start", "start", "run at once (0: diffmicro refuses the file, earlier the configuration window)");
 	lv->addStretch(1);
 	scroll->setWidget(left);
 
@@ -754,8 +757,8 @@ void config_form::update_notes(const dmf::validation_result &r)
 	set_note("file_valid_images", valid_note);
 	set_note("images_interval", (r.ok && !r.image_files.empty()) ? QString("files %1 .. %2 of %3: %4 images").arg(r.values.first_image).arg(r.values.last_image)
 		.arg(r.folder_files.size()).arg(r.image_files.size()) : QString());
-	set_note("GRAPH_MODE", flag_value("GRAPH_MODE", false) ? "opened by diffmicro, not by this GUI; without the OpenCV GUI build or a display: warning, no graphs" : QString());
-	set_note("start", flag_value("start", false) ? QString() : "runs from this GUI use --set start=1 (the file is not changed)");
+	set_note("GRAPH_MODE", flag_value("GRAPH_MODE", false) ? "runs in this program open the Live page; diffmicro itself (and separate / remote runs) shows no graphs: warning in the log" : QString());
+	set_note("start", flag_value("start", false) ? QString() : "\"diffmicro <file>\" refuses start 0 (exit code 1); runs from this GUI use --set start=1 (the file is not changed)");
 }
 
 void config_form::update_derived(const dmf::validation_result &r)

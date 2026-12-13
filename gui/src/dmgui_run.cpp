@@ -548,6 +548,8 @@ bool run_panel::run()
 	m_tick->start();
 	update_buttons();
 	emit busy_changed(true);
+	// GRAPH_MODE 1 (legacy field: graph windows of earlier versions): a run in this program shows the Live page
+	if (m_inprocess && !m_remote && m_form->last_result().values.graph_mode) emit live_requested();
 	return true;
 }
 

@@ -256,6 +256,41 @@ private slots:
 		}
 	}
 
+	/*!GRAPH_MODE 1 (legacy field, the graph windows of earlier versions): a run in this program brings the Live page to
+	the front and prints no warning; a separate-process run prints the program's warning and has no live views; outputs
+	identical either way. GRAPH_MODE 0: the page stays.*/
+	void graph_mode_live_page()
+	{
+		if (!have_data()) QSKIP("no testdata");
+		if (diffmicro_exe().isEmpty() || !QFileInfo(diffmicro_exe()).isExecutable()) QSKIP("no diffmicro program");
+		main_window w;
+		w.set_interactive(false);
+		w.runner()->set_diffmicro_path(diffmicro_exe());
+		w.runner()->set_open_results_when_done(false);
+		struct one { bool inproc; QString graph; bool live_page; bool warning; };
+		const one cases[] = { { true, "1", true, false }, { true, "0", false, false }, { false, "1", false, true } };
+		int k = 0;
+		for (const one &o : cases)
+		{
+			QVERIFY(o.inproc ? w.runner()->set_inprocess(true) : w.runner()->set_host(QString()));
+			const QString dir = fresh_dir(QString("ip_graph_%1").arg(k++));
+			QDir().mkpath(dir + "/out");
+			const QString file = make_config("tc_cpu", dir + "/user.txt", { { "path_output", dir + "/out/" }, { "GRAPH_MODE", o.graph } });
+			QVERIFY(w.open_config(file));
+			w.pages()->setCurrentIndex(main_window::PAGE_RUN);
+			QSignalSpy asked(w.runner(), &run_panel::live_requested);
+			QVERIFY(w.runner()->run());
+			QCOMPARE(asked.count(), o.live_page ? 1 : 0);
+			QCOMPARE(w.pages()->currentIndex(), (int)(o.live_page ? main_window::PAGE_LIVE : main_window::PAGE_RUN));
+			QVERIFY(wait_for([&]() { return !w.runner()->controller()->busy(); }, 120000));
+			QCOMPARE(w.runner()->controller()->status(), run_status::OK);
+			const QString log = w.runner()->log_text();
+			QCOMPARE(log.contains("warning : the configuration file asks for graphs during the computation (GRAPH_MODE 1) : "
+				"graphs are shown live by diffmicro-gui (run it in this program) : running without graphs."), o.warning);
+			QCOMPARE(folder_md5(dir + "/out", false), folder_md5(data_dir() + "/conv_after/tc_cpu", false));
+		}
+	}
+
 	/*!pictures of the Live page during and after a run (FIFO CPU with a small RAM_CPU: several passes, the azimuthal
 	averages appear pass after pass), and of the Run page*/
 	void live_screenshots()
