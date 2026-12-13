@@ -295,15 +295,21 @@ if(DIFFMICRO_BUILD_QTFIGURE)
   add_subdirectory(qtfigure)
 endif()
 
-# ---- diffmicro-gui (Qt 6 interface: configuration, images, runs, results) -------------------------------------
-# gui/: links Qt 6, qtfigure and diffmicro_format only (no CUDA / FFTW / OpenCV); runs the diffmicro program as a
-# separate process. Built next to diffmicro (the GUI finds it there). Also builds alone (cmake -S gui).
+# ---- diffmicro-gui (Qt 6 interface: configuration, images, runs, results, live views) -----------------------------
+# gui/: links Qt 6, qtfigure and diffmicro_format; runs the diffmicro program as a separate process, and with
+# DIFFMICRO_GUI_INPROCESS also the computation in its own process (diffmicro_core). Built next to diffmicro (the GUI
+# finds it there). Also builds alone (cmake -S gui), then without the in-process execution.
 option(DIFFMICRO_BUILD_GUI "diffmicro-gui, the Qt 6 interface (needs Qt 6 and qtfigure)" ${DIFFMICRO_QTFIGURE_DEFAULT})
+# execution model (b): diffmicro-gui runs the computation in a thread of its own process (live views); it then links
+# diffmicro_core (CUDA, cuFFT, FFTW, OpenCV). OFF: diffmicro-gui links Qt, qtfigure and diffmicro_format only and runs
+# the diffmicro program as a separate process (as when gui/ is built alone).
+option(DIFFMICRO_GUI_INPROCESS "diffmicro-gui can run the computation in its own process, with live views (links diffmicro_core)" ON)
 if(DIFFMICRO_BUILD_GUI)
   if(NOT DIFFMICRO_BUILD_QTFIGURE)
     message(FATAL_ERROR "DIFFMICRO_BUILD_GUI needs DIFFMICRO_BUILD_QTFIGURE (Qt 6)")
   endif()
   set(DMGUI_BUILD_TESTS ${DIFFMICRO_BUILD_TESTS} CACHE BOOL "diffmicro-gui tests (Qt Test, run offscreen)")
+  set(DMGUI_INPROCESS ${DIFFMICRO_GUI_INPROCESS})
   add_subdirectory(gui)
 endif()
 

@@ -28,7 +28,7 @@ class main_window : public QMainWindow
 	Q_OBJECT
 public:
 	/*!pages, in tab order*/
-	enum page { PAGE_CONFIG = 0, PAGE_IMAGES = 1, PAGE_RUN = 2, PAGE_RESULTS = 3 };
+	enum page { PAGE_CONFIG = 0, PAGE_IMAGES = 1, PAGE_RUN = 2, PAGE_RESULTS = 3, PAGE_LIVE = 4 };
 
 	explicit main_window(QWidget *parent = nullptr);
 	~main_window() override;
@@ -46,6 +46,8 @@ public:
 	image_browser *browser() const { return m_browser; }
 	run_panel *runner() const { return m_run; }
 	results_view *results() const { return m_results; }
+	/*!the Live page (nullptr in a build without the in-process computation, DIFFMICRO_GUI_INPROCESS)*/
+	class live_view *live() const { return m_live; }
 	QTabWidget *pages() const { return m_tabs; }
 	const QStringList &recent_files() const { return m_recent; }
 
@@ -87,6 +89,7 @@ private:
 	image_browser *m_browser = nullptr;
 	run_panel *m_run = nullptr;
 	results_view *m_results = nullptr;
+	class live_view *m_live = nullptr;
 	QTabWidget *m_tabs = nullptr;
 	QMenu *m_recent_menu = nullptr;
 	QLabel *m_status = nullptr;

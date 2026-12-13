@@ -63,6 +63,7 @@ only the upper half of the averaged power spectra.
 #include "diffmicro_progress.h"
 #include "diffmicro_engine.h"
 #include "diffmicro_context.h"
+#include "diffmicro_run.h"
 #include <atomic>
 #include <csignal>
 #include <new>
@@ -195,48 +196,6 @@ here they become @error lines (those of cfg.load(), then msg).*/
 	for (const std::string &e : cfg.load_errors) progress_error(s_cli_rc, e);
 	progress_error(s_cli_rc, msg);
 	cli_exit(DIFFMICRO_EXIT_INVALID, "");
-}
-
-/*!--check: summary of a valid configuration (useri loaded).*/
-static void print_check_summary(diffmicro_user_interface &useri, std::ostream &out)
-{
-	const INDEX n = (INDEX)(useri.file_list.size());
-	const bool flg_fifo = useri.flg_execution_mode;
-	INDEX dimx = 0, dimy = 0;
-	dm_image_reference ref;
-	const bool flg_img = load_image(ref, std::cerr, useri.file_list[0], dimy, dimx, false, NULL);
-
-	out << "configuration valid" << std::endl;
-	out << "images : " << n << " (files " << useri.first_image << " to " << useri.last_image << " of the "
-		<< useri.n_files_in_folder << " in " << useri.path_input << ")" << std::endl;
-	if (true == flg_img) out << "image size : " << dimx << " x " << dimy << std::endl;
-	else                 out << "warning : the first image cannot be read : " << useri.file_list[0] << std::endl;
-	out << "execution mode : " << (flg_fifo ? "FIFO" : "time correlation") << " on " << (useri.flg_hardware_selection ? "CPU" : "GPU") << std::endl;
-	out << "number_of_averages : " << useri.n_pw_averages << std::endl;
-	out << "delay_max : " << useri.dist_max << std::endl;
-	out << "frequency_max : " << useri.frequency_max << std::endl;
-	out << "output files :" << std::endl;
-	if (true == useri.flg_write_power_spectra)
-	{
-		// FIFO: lags 1 .. min(delay_max, N-1); time correlation: lags 0 .. N-1
-		std::uint64_t lo, hi;
-		dmf::spectra_lag_range(flg_fifo, useri.dist_max, n, lo, hi);
-		out << "  spectra : " << useri.power_spectra_filename << "<lag>.mat, lag = " << lo << " .. " << hi << std::endl;
-	}
-	if (true == useri.flg_write_azimuthal_avg)
-	{
-		out << "  azimuthal averages : " << useri.azimuthal_avg_filename;
-		if ((true == flg_img) && (dimx != dimy)) out << " (not written: the images are not square)";
-		out << std::endl;
-	}
-	if (true == useri.flg_write_images_avg) out << "  image means : " << useri.images_avg_filename << std::endl;
-	out << "  time sequence : " << useri.time_sequence_filename << std::endl;
-	out << "  log : " << useri.log_filename << std::endl;
-	std::string why;
-	if ((true == useri.flg_graph_mode) && (false == gui_display_available(cli_display_backend(), why)))
-		out << "note : GRAPH_MODE 1, but " << why << " : the run would proceed without graphs" << std::endl;
-	if (false == useri.flg_start)
-		out << "note : start 0 : a run opens the configuration window" << std::endl;
 }
 
 /*This function decides whether the interactive configuration window is opened, and opens it if needed.
@@ -386,7 +345,7 @@ static int diffmicro_main(int argc, char* argv[])
 			std::cerr << msg << std::endl;
 			exit_invalid(useri, msg);
 		}
-		print_check_summary(useri, std::cout);
+		print_check_summary(useri, cli_display_backend(), std::cout, std::cerr);
 		progress_done(s_cli_rc, "ok");
 		return DIFFMICRO_EXIT_OK;
 	}

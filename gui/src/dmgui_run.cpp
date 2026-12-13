@@ -4,6 +4,9 @@ This file is part of diffmicro-gui (diffmicro project), GNU GPL v3 or later (see
 #include "dmgui_run.h"
 #include "dmgui_config.h"
 #include "dmgui_ssh_backend.h"
+#ifdef DMGUI_WITH_INPROCESS
+#include "dmgui_inprocess.h"
+#endif
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -40,7 +43,7 @@ run_controller::run_controller(QObject *parent) : QObject(parent)
 	m_kill_timer = new QTimer(this);
 	m_kill_timer->setSingleShot(true);
 	connect(m_kill_timer, &QTimer::timeout, this, [this]() {
-		if (m_backend && m_backend->running())
+		if (m_backend && m_backend->running() && m_backend->can_kill())
 		{
 			m_killed = true;
 			m_backend->kill();
@@ -85,7 +88,7 @@ bool run_controller::start_job(job j, const QString &program, const QStringList 
 {
 	if (busy()) { error = "a run is in progress"; return false; }
 	const QFileInfo fi(program);
-	if (m_backend->is_local() && (program.isEmpty() || !fi.exists() || !fi.isExecutable() || fi.isDir()))
+	if (m_backend->is_local() && m_backend->uses_program() && (program.isEmpty() || !fi.exists() || !fi.isExecutable() || fi.isDir()))
 	{
 		error = program.isEmpty() ? QString("no diffmicro executable chosen") : ("not an executable: " + program);
 		return false;
@@ -149,7 +152,7 @@ void run_controller::stop()
 	if (!busy() || !m_backend->running()) return;
 	m_stop_requested = true;
 	m_backend->request_stop();
-	m_kill_timer->start(m_stop_timeout_ms);
+	if (m_backend->can_kill()) m_kill_timer->start(m_stop_timeout_ms);
 }
 
 void run_controller::on_finished(int code, bool normal_exit)
@@ -208,10 +211,15 @@ run_panel::run_panel(config_model *model, config_form *form, QWidget *parent)
 	QGroupBox *gp = new QGroupBox("Where diffmicro runs", this);
 	QGridLayout *gpl = new QGridLayout(gp);
 	QHBoxLayout *hostrow = new QHBoxLayout;
-	hostrow->addWidget(new QLabel("computer", gp));
+	hostrow->addWidget(new QLabel("execution", gp));
 	m_host = new QComboBox(gp);
-	m_host->setMinimumWidth(260);
-	m_host->setToolTip("this computer, or a remote computer reached with ssh (profiles: Settings > Remote computers)");
+	m_host->setMinimumWidth(300);
+	m_host->setToolTip(inprocess_available()
+		? "in this program: the computation runs in a thread of diffmicro-gui, with live views (Live page); a crash of the "
+		  "computation ends diffmicro-gui.\nseparate process: the diffmicro program on this computer.\nremote: a computer "
+		  "reached with ssh (profiles: Settings > Remote computers)"
+		: "this computer (the diffmicro program as a separate process), or a remote computer reached with ssh "
+		  "(profiles: Settings > Remote computers)");
 	hostrow->addWidget(m_host);
 	QPushButton *profiles = new QPushButton("Profiles...", gp);
 	profiles->setToolTip("remote computers: host, user, key, remote diffmicro, remote work folder");
@@ -250,7 +258,9 @@ run_panel::run_panel(config_model *model, config_form *form, QWidget *parent)
 	connect(runs, &QPushButton::clicked, this, [this]() { emit remote_runs_requested(); });
 	connect(m_test, &QPushButton::clicked, this, [this]() { test_connection_now(); });
 	connect(m_host, QOverload<int>::of(&QComboBox::activated), this, [this](int k) {
-		if (!set_host(m_host->itemData(k).toString())) update_host_ui();
+		const QString d = m_host->itemData(k).toString();
+		const bool ok = (d == "@inprocess") ? set_inprocess(true) : set_host(d);
+		if (!ok) update_host_ui();
 	});
 
 	QHBoxLayout *buttons = new QHBoxLayout;
@@ -395,6 +405,8 @@ run_panel::run_panel(config_model *model, config_form *form, QWidget *parent)
 
 	set_diffmicro_path(default_diffmicro_path());
 	reload_profiles();
+	// default: in this program when it can (the main window applies the saved choice afterwards)
+	if (inprocess_available()) set_inprocess(true);
 	update_progress();
 	update_buttons();
 }
@@ -415,6 +427,14 @@ void run_panel::set_diffmicro_path(const QString &p)
 
 void run_panel::update_version()
 {
+	if (m_inprocess)
+	{
+#ifdef DMGUI_WITH_INPROCESS
+		m_version->setText("in this program: " + inprocess_version().toHtmlEscaped() + " (live views on the Live page; a crash of the "
+			"computation ends diffmicro-gui: use \"separate process\" for long or risky runs)");
+#endif
+		return;
+	}
 	if (m_remote)
 	{
 		if (!m_version_remote.isEmpty()) { m_version->setText(m_version_remote); return; }
@@ -503,7 +523,7 @@ bool run_panel::run()
 	bool fifo = true, force = false;
 	if (!prepare(cfg, wd, fifo, force, why)) { refuse(why); return false; }
 	m_ctrl->set_run_outputs(m_out_folder, m_out_base);
-	const QString program = m_remote ? m_profile.diffmicro : diffmicro_path();
+	const QString program = m_remote ? m_profile.diffmicro : (m_inprocess ? QString() : diffmicro_path());
 	if (!m_ctrl->start_run(program, cfg, wd, fifo, force, why)) { refuse(why); return false; }
 	m_config_used = cfg;
 	m_lines.clear();
@@ -517,6 +537,8 @@ bool run_panel::run()
 		m_copy->setEnabled(false);
 		if (ssh_backend *sb = qobject_cast<ssh_backend *>(m_ctrl->backend())) m_remote_run = sb->run_id();
 	}
+	else if (m_inprocess)
+		append_log("$ (in this program) diffmicro " + m_ctrl->arguments().join(' ') + "   (in " + wd + ")", "#404080");
 	else
 		append_log("$ " + diffmicro_path() + " " + m_ctrl->arguments().join(' ') + "   (in " + wd + ")", "#404080");
 	m_cfg_label->setText(cfg == m_model->path() ? ("configuration: " + cfg)
@@ -541,12 +563,14 @@ bool run_panel::check()
 		cfg = m_tmp->filePath(m_model->has_file() ? QFileInfo(m_model->path()).fileName() : QString("user.txt"));
 		if (!m_tmp->isValid() || !m_model->write_copy(cfg, why)) { refuse(why.isEmpty() ? "cannot create a temporary folder" : why); return false; }
 	}
-	if (!m_ctrl->start_check(m_remote ? m_profile.diffmicro : diffmicro_path(), cfg, wd, why)) { refuse(why); return false; }
+	if (!m_ctrl->start_check(m_remote ? m_profile.diffmicro : (m_inprocess ? QString() : diffmicro_path()), cfg, wd, why)) { refuse(why); return false; }
 	m_config_used = cfg;
 	m_lines.clear();
 	m_log->clear();
 	if (m_remote)
 		append_log("$ ssh " + m_profile.destination() + " " + m_profile.diffmicro + " --check <copy of " + cfg + ">   (in " + m_profile.work_folder + ")", "#404080");
+	else if (m_inprocess)
+		append_log("$ (in this program) diffmicro " + m_ctrl->arguments().join(' ') + "   (in " + wd + ")", "#404080");
 	else
 		append_log("$ " + diffmicro_path() + " " + m_ctrl->arguments().join(' ') + "   (in " + wd + ")", "#404080");
 	m_cfg_label->setText("configuration: " + cfg);
@@ -562,8 +586,11 @@ void run_panel::stop()
 {
 	if (!m_ctrl->busy()) return;
 	m_ctrl->stop();
-	m_status->setText(QString("stopping ... (SIGTERM sent%1; killed after %2 s if still running)").arg(m_remote ? QString(" over ssh") : QString())
-		.arg(m_ctrl->stop_timeout() / 1000.0));
+	if (m_inprocess)
+		m_status->setText("stopping ... (stop flag set: the computation ends at its next safe point)");
+	else
+		m_status->setText(QString("stopping ... (SIGTERM sent%1; killed after %2 s if still running)").arg(m_remote ? QString(" over ssh") : QString())
+			.arg(m_ctrl->stop_timeout() / 1000.0));
 	append_log("stop requested", "#9a5800");
 	update_buttons();
 }
@@ -598,6 +625,7 @@ void run_panel::update_buttons()
 	m_stop->setEnabled(busy && !m_ctrl->stop_requested());
 	m_exe->setEnabled(!busy);
 	m_host->setEnabled(!busy);
+	m_check->setText(m_inprocess ? "Check" : "Check with diffmicro");
 	m_test->setEnabled(!busy && m_remote);
 	if (!busy)
 	{
@@ -612,13 +640,55 @@ void run_panel::update_buttons()
 
 QString run_panel::host() const { return m_remote ? m_profile.name : QString(); }
 
+QString run_panel::execution() const { return m_remote ? QString("remote") : (m_inprocess ? QString("inprocess") : QString("process")); }
+
+bool run_panel::inprocess_available()
+{
+#ifdef DMGUI_WITH_INPROCESS
+	return dmgui::inprocess_available();
+#else
+	return false;
+#endif
+}
+
+void run_panel::set_live_view(live_view *v)
+{
+	m_live = v;
+#ifdef DMGUI_WITH_INPROCESS
+	// the backend feeds the Live page given here
+	if (m_inprocess && !m_ctrl->busy()) m_ctrl->set_backend(new inprocess_backend(m_live));
+#endif
+}
+
+bool run_panel::set_inprocess(bool on)
+{
+	if (m_ctrl->busy()) return false;
+	if (!on) return set_host(QString());
+	if (!inprocess_available()) return false;
+#ifdef DMGUI_WITH_INPROCESS
+	if (!m_inprocess || (qobject_cast<inprocess_backend *>(m_ctrl->backend()) == nullptr)) m_ctrl->set_backend(new inprocess_backend(m_live));
+#endif
+	const bool host_changes = m_remote;
+	m_inprocess = true;
+	m_remote = false;
+	m_profile = remote_profile();
+	m_version_remote.clear();
+	update_host_ui();
+	update_version();
+	update_buttons();
+	if (host_changes) emit host_changed(host());
+	emit execution_changed(execution());
+	return true;
+}
+
 bool run_panel::set_host(const QString &name)
 {
 	if (m_ctrl->busy()) return false;
 	if (name.isEmpty())
 	{
-		if (m_remote) m_ctrl->set_backend(new local_backend);
+		if (m_remote || m_inprocess) m_ctrl->set_backend(new local_backend);
 		m_remote = false;
+		m_inprocess = false;
 		m_profile = remote_profile();
 	}
 	else
@@ -627,12 +697,15 @@ bool run_panel::set_host(const QString &name)
 		if (!find_profile(name, p)) return false;
 		if (!m_remote || !(p == m_profile)) m_ctrl->set_backend(new ssh_backend(p));
 		m_remote = true;
+		m_inprocess = false;
 		m_profile = p;
 	}
 	m_version_remote.clear();
 	update_host_ui();
 	update_version();
+	update_buttons();
 	emit host_changed(host());
+	emit execution_changed(execution());
 	return true;
 }
 
@@ -640,7 +713,8 @@ void run_panel::reload_profiles()
 {
 	const QString cur = host();
 	m_host->clear();
-	m_host->addItem("this computer", QString());
+	if (inprocess_available()) m_host->addItem("in this program (live views)", QString("@inprocess"));
+	m_host->addItem(inprocess_available() ? "this computer, separate process" : "this computer", QString());
 	for (const remote_profile &p : load_profiles()) m_host->addItem(p.name + "  (ssh " + p.destination() + ")", p.name);
 	remote_profile p;
 	if (m_remote && find_profile(cur, p))
@@ -653,9 +727,9 @@ void run_panel::reload_profiles()
 
 void run_panel::update_host_ui()
 {
-	const int k = m_host->findData(host());
+	const int k = m_host->findData(m_inprocess ? QString("@inprocess") : host());
 	m_host->setCurrentIndex(k >= 0 ? k : 0);
-	m_local_row->setVisible(!m_remote);
+	m_local_row->setVisible(!m_remote && !m_inprocess);
 	m_remote_label->setVisible(m_remote);
 	m_test->setEnabled(m_remote && !m_ctrl->busy());
 	m_copy->setVisible(m_remote || !m_remote_run.isEmpty());
@@ -695,6 +769,7 @@ bool run_panel::attach_remote(const QString &run_id)
 	{
 		m_ctrl->set_backend(new ssh_backend(r.profile));
 		m_remote = true;
+		m_inprocess = false;
 		m_profile = r.profile;
 		update_host_ui();
 		update_version();

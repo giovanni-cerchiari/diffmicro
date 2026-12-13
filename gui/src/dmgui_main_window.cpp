@@ -2,6 +2,9 @@
 This file is part of diffmicro-gui (diffmicro project), GNU GPL v3 or later (see LICENSE of the repository).
 */
 #include "dmgui_main_window.h"
+#ifdef DMGUI_WITH_INPROCESS
+#include "dmgui_inprocess.h"
+#endif
 #include "dmgui_config.h"
 #include "dmgui_images.h"
 #include "dmgui_results.h"
@@ -56,6 +59,12 @@ main_window::main_window(QWidget *parent) : QMainWindow(parent)
 	m_tabs->addTab(m_browser, "Images");
 	m_tabs->addTab(m_run, "Run");
 	m_tabs->addTab(m_results, "Results");
+#ifdef DMGUI_WITH_INPROCESS
+	// the computation in this program: live views of its runs (successor of the GRAPH_MODE windows)
+	m_live = new live_view(m_tabs);
+	m_tabs->addTab(m_live, "Live");
+	m_run->set_live_view(m_live);
+#endif
 	setCentralWidget(m_tabs);
 	m_status = new QLabel(this);
 	statusBar()->addWidget(m_status, 1);
@@ -135,6 +144,7 @@ main_window::main_window(QWidget *parent) : QMainWindow(parent)
 		QSettings().setValue("diffmicro_path", p);
 	});
 	connect(m_run, &run_panel::host_changed, this, [this](const QString &name) { apply_host(name); });
+	connect(m_run, &run_panel::execution_changed, this, [](const QString &e) { QSettings().setValue("execution", e == "remote" ? QString("process") : e); });
 	connect(m_run, &run_panel::profiles_requested, this, [this]() { open_profiles_dialog(); });
 	connect(m_run, &run_panel::remote_runs_requested, this, [this]() { open_remote_runs_dialog(); });
 	connect(m_run, &run_panel::copy_results_requested, this, [this](const QString &id) { open_copy_dialog(id); });
@@ -172,8 +182,13 @@ void main_window::load_settings()
 	if (!restoreGeometry(s.value("window/geometry").toByteArray())) resize(1400, 900);
 	restoreState(s.value("window/state").toByteArray());
 	update_recent_menu();
+	// execution: in this program (default when available), separate process, or a remote profile ("host")
+	// (both read first: changing the execution saves them)
+	const QString exec = s.value("execution").toString();
 	const QString host = s.value("host").toString();
 	if (!host.isEmpty()) m_run->set_host(host);
+	else if (exec == "process") m_run->set_host(QString());
+	else if (exec == "inprocess") m_run->set_inprocess(true);
 	// remote runs that were running when the GUI was last closed
 	int n = 0;
 	for (const remote_run_record &r : load_run_records()) if (r.state == "running") ++n;
@@ -518,7 +533,9 @@ void main_window::closeEvent(QCloseEvent *ev)
 	{
 		const bool remote = !m_run->controller()->backend()->is_local();
 		const QString q = remote ? ("A remote run is in progress on " + m_run->profile().host + ". It goes on without the GUI: "
-			"re-attach later with Run > Remote runs. Quit?") : QString("A run is in progress. Stop it and quit?");
+			"re-attach later with Run > Remote runs. Quit?") : m_run->inprocess()
+			? QString("A run is in progress in this program. Stop it (its temporary files are removed) and quit?")
+			: QString("A run is in progress. Stop it and quit?");
 		if (m_interactive && QMessageBox::question(this, "Run in progress", q) != QMessageBox::Yes)
 		{
 			ev->ignore();
@@ -535,7 +552,7 @@ QStringList main_window::save_screenshots(const QString &dir, const QString &pre
 {
 	QDir().mkpath(dir);
 	QStringList files;
-	static const char *names[] = { "configuration", "images", "run", "results" };
+	static const char *names[] = { "configuration", "images", "run", "results", "live" };
 	const int old = m_tabs->currentIndex();
 	for (int t = 0; t < m_tabs->count(); ++t)
 	{

@@ -1,9 +1,11 @@
 /*
 This file is part of diffmicro-gui (diffmicro project), GNU GPL v3 or later (see LICENSE of the repository).
-dmgui_backend.h: how a diffmicro process is started and stopped. The GUI talks only to the abstract run_backend:
-version 1 has the local backend (QProcess); a remote backend (ssh, Phase 2.5 of the GUI plan) implements the same
+dmgui_backend.h: how a diffmicro run is started and stopped. The GUI talks only to the abstract run_backend:
+the local backend (QProcess, a separate process); a remote backend (ssh, Phase 2.5 of the GUI plan) implements the same
 interface (ssh_backend, dmgui_ssh_backend.h: detached remote run, lines = the remote log followed over ssh,
-request_stop = remote kill of the process id).
+request_stop = remote kill of the process id); with the CMake option DIFFMICRO_GUI_INPROCESS also the computation in a
+thread of this program (inprocess_backend, dmgui_inprocess.h: lines = the engine's text output, request_stop = the
+engine's stop flag, live views).
 */
 #ifndef DMGUI_BACKEND_H
 #define DMGUI_BACKEND_H
@@ -53,6 +55,11 @@ public:
 	virtual qint64 process_id() const = 0;
 	/*!false for a backend running diffmicro on another computer (the program path is then not checked here)*/
 	virtual bool is_local() const { return true; }
+	/*!false for a backend that does not start a program (the computation in this process: inprocess_backend); the
+	program path is then not checked*/
+	virtual bool uses_program() const { return true; }
+	/*!false if kill() cannot end a run (the computation in this process): the controller then only waits after a stop*/
+	virtual bool can_kill() const { return true; }
 	/*!Follows a run started earlier (remote runs: re-attach). false if not supported / unknown run.*/
 	virtual bool attach(const QString &run_id) { Q_UNUSED(run_id); return false; }
 	/*!After finished: a status that replaces the one from the exit code (remote: connection failed / lost),

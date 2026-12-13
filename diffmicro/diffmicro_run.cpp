@@ -30,6 +30,7 @@ This file is part of diffmicro.
 #include <new>
 #include <sstream>
 #include <vector>
+#include "format/dmf_config.h"
 
 dm_context::dm_context()
 {
@@ -166,3 +167,45 @@ int diffmicro_run(dm_context &ctx)
 	if (true == ctx.graph_mode_open) close_graph_mode(ctx);
 	return code;
 }
+
+void print_check_summary(diffmicro_user_interface &useri, const diffmicro_display_backend *graph_backend, std::ostream &out, std::ostream &err)
+{
+	const INDEX n = (INDEX)(useri.file_list.size());
+	const bool flg_fifo = useri.flg_execution_mode;
+	INDEX dimx = 0, dimy = 0;
+	dm_image_reference ref;
+	const bool flg_img = load_image(ref, err, useri.file_list[0], dimy, dimx, false, NULL);
+
+	out << "configuration valid" << std::endl;
+	out << "images : " << n << " (files " << useri.first_image << " to " << useri.last_image << " of the "
+		<< useri.n_files_in_folder << " in " << useri.path_input << ")" << std::endl;
+	if (true == flg_img) out << "image size : " << dimx << " x " << dimy << std::endl;
+	else                 out << "warning : the first image cannot be read : " << useri.file_list[0] << std::endl;
+	out << "execution mode : " << (flg_fifo ? "FIFO" : "time correlation") << " on " << (useri.flg_hardware_selection ? "CPU" : "GPU") << std::endl;
+	out << "number_of_averages : " << useri.n_pw_averages << std::endl;
+	out << "delay_max : " << useri.dist_max << std::endl;
+	out << "frequency_max : " << useri.frequency_max << std::endl;
+	out << "output files :" << std::endl;
+	if (true == useri.flg_write_power_spectra)
+	{
+		// FIFO: lags 1 .. min(delay_max, N-1); time correlation: lags 0 .. N-1
+		std::uint64_t lo, hi;
+		dmf::spectra_lag_range(flg_fifo, useri.dist_max, n, lo, hi);
+		out << "  spectra : " << useri.power_spectra_filename << "<lag>.mat, lag = " << lo << " .. " << hi << std::endl;
+	}
+	if (true == useri.flg_write_azimuthal_avg)
+	{
+		out << "  azimuthal averages : " << useri.azimuthal_avg_filename;
+		if ((true == flg_img) && (dimx != dimy)) out << " (not written: the images are not square)";
+		out << std::endl;
+	}
+	if (true == useri.flg_write_images_avg) out << "  image means : " << useri.images_avg_filename << std::endl;
+	out << "  time sequence : " << useri.time_sequence_filename << std::endl;
+	out << "  log : " << useri.log_filename << std::endl;
+	std::string why;
+	if ((true == useri.flg_graph_mode) && (false == gui_display_available(graph_backend, why)))
+		out << "note : GRAPH_MODE 1, but " << why << " : the run would proceed without graphs" << std::endl;
+	if (false == useri.flg_start)
+		out << "note : start 0 : a run opens the configuration window" << std::endl;
+}
+

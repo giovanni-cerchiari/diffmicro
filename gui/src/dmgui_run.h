@@ -1,6 +1,7 @@
 /*
 This file is part of diffmicro-gui (diffmicro project), GNU GPL v3 or later (see LICENSE of the repository).
-dmgui_run.h: running diffmicro from the GUI (execution model (a) of the GUI plan: a separate process).
+dmgui_run.h: running diffmicro from the GUI: execution model (a) of the GUI plan, a separate process (this computer or a
+remote one), and (b), the computation in a thread of this program (DIFFMICRO_GUI_INPROCESS builds, dmgui_inprocess.h).
 run_controller drives one process at a time through a run_backend (dmgui_backend.h) and turns its output and exit
 code into progress and a final status; run_panel is the page of the main window (executable, Run / Stop / Check,
 progress per stage and overall, elapsed time, log).
@@ -39,6 +40,7 @@ namespace dmgui {
 
 class config_model;
 class config_form;
+class live_view;
 
 class run_controller : public QObject
 {
@@ -141,9 +143,20 @@ public:
 	bool open_results_when_done() const;
 	void set_open_results_when_done(bool on);
 
-	//---- where diffmicro runs (Phase 2.5): this computer or a remote profile (ssh_backend)
-	/*!"" = this computer, else the name of the remote profile*/
+	//---- where diffmicro runs: in this program (inprocess_backend, DIFFMICRO_GUI_INPROCESS builds), this computer in a
+	//     separate process (local_backend), or a remote profile (ssh_backend, Phase 2.5)
+	/*!"" = this computer (in this program or in a separate process), else the name of the remote profile*/
 	QString host() const;
+	/*!"inprocess", "process" (this computer, separate process) or "remote"*/
+	QString execution() const;
+	/*!true if the computation can run in this program (built with DIFFMICRO_GUI_INPROCESS)*/
+	static bool inprocess_available();
+	/*!Runs the computation in this program (live views), or (false) in a separate process on this computer.
+	false if not available or busy.*/
+	bool set_inprocess(bool on);
+	bool inprocess() const { return m_inprocess; }
+	/*!The Live page fed by in-process runs (set by the main window, before set_inprocess)*/
+	void set_live_view(live_view *v);
 	bool remote() const { return m_remote; }
 	const remote_profile &profile() const { return m_profile; }
 	/*!Chooses where the runs go (not while busy; false if the profile is unknown).*/
@@ -170,6 +183,8 @@ signals:
 	void diffmicro_path_changed(const QString &path);
 	/*!the host choice changed ("" = this computer)*/
 	void host_changed(const QString &profile_name);
+	/*!the execution changed (see execution())*/
+	void execution_changed(const QString &execution);
 	void profiles_requested();
 	void remote_runs_requested();
 	/*!"Copy results..." of a remote run*/
@@ -212,6 +227,8 @@ private:
 	QLabel *m_notice = nullptr;
 	remote_profile m_profile;
 	bool m_remote = false;
+	bool m_inprocess = false;
+	live_view *m_live = nullptr;
 	QString m_remote_run;
 	QString m_version_remote;
 	void update_host_ui();

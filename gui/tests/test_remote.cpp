@@ -210,6 +210,8 @@ private slots:
 		QVERIFY2(qgetenv("DISPLAY").isEmpty() && qgetenv("WAYLAND_DISPLAY").isEmpty(), "DISPLAY / WAYLAND_DISPLAY must be unset");
 		QCoreApplication::setOrganizationName("diffmicro");
 		QCoreApplication::setApplicationName("diffmicro-gui-test");
+		// these tests run the diffmicro program (separate process); the in-process execution has its own tests (test_inprocess)
+		QSettings().setValue("execution", "process");
 		QVERIFY(QFileInfo(fake_ssh()).isExecutable());
 	}
 

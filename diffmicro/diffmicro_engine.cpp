@@ -165,6 +165,14 @@ bool engine::configure(const dmf::user_config &cfg)
 	return m->configure_with(dmf::config_document::from_config(cfg, "configuration"), field_overrides());
 }
 
+bool engine::check()
+{
+	if (false == m->configured) return false;
+	print_check_summary(m->ui, m->opt.graph_backend, m->out(), m->err());
+	m->flush_text();
+	return true;
+}
+
 bool engine::configured() const { return m->configured; }
 const std::vector<std::string> &engine::errors() const { return m->errors; }
 void engine::set_callbacks(const run_callbacks &cb) { m->cb = cb; }

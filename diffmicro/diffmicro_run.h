@@ -38,4 +38,9 @@ Must be called from one thread; the CUDA / FFTW parts are not safe against a con
 */
 int diffmicro_run(dm_context &ctx);
 
+/*!diffmicro --check: summary of a valid configuration (loaded with ui.load): images, size, mode, averages, delays,
+output files, notes (GRAPH_MODE without graph_backend or display, start 0). The first image is read (header and
+pixels); a message about it goes to err.*/
+void print_check_summary(diffmicro_user_interface &ui, const diffmicro_display_backend *graph_backend, std::ostream &out, std::ostream &err);
+
 #endif

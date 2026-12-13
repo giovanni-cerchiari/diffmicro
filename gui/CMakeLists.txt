@@ -1,6 +1,10 @@
-# diffmicro-gui: Qt 6 interface of diffmicro (configuration, image browser, runs, results).
-# Links Qt 6, qtfigure (../qtfigure) and diffmicro_format (../diffmicro/format) only: no CUDA, FFTW or OpenCV,
-# so it builds and starts on a computer without a GPU. It runs the diffmicro program as a separate process.
+# diffmicro-gui: Qt 6 interface of diffmicro (configuration, image browser, runs, results, live views).
+# Links Qt 6, qtfigure (../qtfigure) and diffmicro_format (../diffmicro/format); it runs the diffmicro program as a
+# separate process (this computer or a remote one over ssh).
+# With DMGUI_INPROCESS (inside the diffmicro build: CMake option DIFFMICRO_GUI_INPROCESS, default ON) it also links
+# diffmicro_core (CUDA, cuFFT, FFTW, OpenCV) and can run the computation in a thread of its own process, with the
+# Live page (src/dmgui_inprocess.*). Without it (and always when built alone) it needs no CUDA, FFTW or OpenCV:
+# it builds and starts on a computer without a GPU.
 #
 # Inside the diffmicro build: option DIFFMICRO_BUILD_GUI (default ON when Qt 6 is found).
 # Alone (no CUDA toolkit needed):
@@ -21,6 +25,14 @@ else()
 endif()
 
 option(DMGUI_BUILD_TESTS "diffmicro-gui tests (Qt Test, run offscreen)" ON)
+# the computation in this program: only inside the diffmicro build (needs the diffmicro_core target)
+if(NOT DEFINED DMGUI_INPROCESS)
+  set(DMGUI_INPROCESS OFF)
+endif()
+if(DMGUI_INPROCESS AND NOT TARGET diffmicro_core)
+  message(STATUS "diffmicro-gui: no diffmicro_core target, the in-process execution is not built")
+  set(DMGUI_INPROCESS OFF)
+endif()
 
 find_package(Qt6 REQUIRED COMPONENTS Widgets PrintSupport Svg)
 
@@ -51,6 +63,12 @@ set_target_properties(diffmicro_gui_lib PROPERTIES AUTOMOC ON CXX_STANDARD 17 CX
 target_include_directories(diffmicro_gui_lib PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(diffmicro_gui_lib PUBLIC qtfigure diffmicro_format Qt6::Widgets)
 target_compile_options(diffmicro_gui_lib PRIVATE $<$<CXX_COMPILER_ID:GNU,Clang>:-Wall -Wextra>)
+if(DMGUI_INPROCESS)
+  target_sources(diffmicro_gui_lib PRIVATE src/dmgui_inprocess.cpp src/dmgui_inprocess.h)
+  target_compile_definitions(diffmicro_gui_lib PUBLIC DMGUI_WITH_INPROCESS)
+  target_link_libraries(diffmicro_gui_lib PUBLIC diffmicro_core)
+  message(STATUS "diffmicro-gui: in-process execution with live views (links diffmicro_core)")
+endif()
 
 add_executable(diffmicro-gui src/main.cpp)
 set_target_properties(diffmicro-gui PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON WIN32_EXECUTABLE ON)
@@ -102,6 +120,35 @@ if(DMGUI_BUILD_TESTS)
       ENVIRONMENT_MODIFICATION "DISPLAY=unset:;WAYLAND_DISPLAY=unset:"
       TIMEOUT 900)
   endforeach()
+
+  # the computation in this program (DMGUI_INPROCESS): runs, live views, stop, check, alternation with the program
+  if(DMGUI_INPROCESS)
+    add_executable(test_inprocess tests/test_inprocess.cpp)
+    set_target_properties(test_inprocess PROPERTIES AUTOMOC ON CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
+    target_link_libraries(test_inprocess PRIVATE diffmicro_gui_lib Qt6::Test)
+    target_compile_definitions(test_inprocess PRIVATE
+      DMGUI_TEST_WORK="${CMAKE_CURRENT_BINARY_DIR}/test_work"
+      DMGUI_TEST_DATA="${DIFFMICRO_TESTDATA_DIR}"
+      DMGUI_TEST_DIFFMICRO="${DMGUI_TEST_DIFFMICRO}")
+    set(DMGUI_INPROCESS_TEST_GROUPS
+      "default:default_execution"
+      "runs:inprocess_tc_cpu,inprocess_fifo_cpu,inprocess_gpu_paths"
+      "check:inprocess_check"
+      "stop:inprocess_stop"
+      "alternate:inprocess_and_process_alternate"
+      "screenshots:live_screenshots")
+    foreach(group ${DMGUI_INPROCESS_TEST_GROUPS})
+      string(REPLACE ":" ";" parts "${group}")
+      list(GET parts 0 name)
+      list(GET parts 1 funcs)
+      string(REPLACE "," ";" funcs "${funcs}")
+      add_test(NAME gui_inprocess_${name} COMMAND test_inprocess ${funcs})
+      set_tests_properties(gui_inprocess_${name} PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/test_work/config_inprocess_${name}"
+        ENVIRONMENT_MODIFICATION "DISPLAY=unset:;WAYLAND_DISPLAY=unset:;DIFFMICRO_LEGACY_TIMECORR=unset:"
+        TIMEOUT 900)
+    endforeach()
+  endif()
 
   # remote runs (Phase 2.5): a fake ssh (tests/fake_ssh.sh) runs the "remote" commands on this computer through sh -c;
   # remote_real_ssh uses the real ssh client only with DMGUI_TEST_SSH_HOST set (skipped otherwise)

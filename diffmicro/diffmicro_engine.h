@@ -133,6 +133,9 @@ public:
 	bool configure_document(const dmf::config_document &doc, const field_overrides &overrides = field_overrides());
 	/*!As configure_file, for the values of a configuration (written as a document, then validated).*/
 	bool configure(const dmf::user_config &cfg);
+	/*!diffmicro --check on the configured values: "configuration valid" and the derived values (images, image size, mode,
+	averages, delays, output files) on the text output; nothing is computed or written. false if not configured.*/
+	bool check();
 	/*!true after a successful configure*()*/
 	bool configured() const;
 	/*!errors of the last configure*() (one per problem)*/

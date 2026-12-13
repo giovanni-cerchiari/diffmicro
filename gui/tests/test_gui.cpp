@@ -153,6 +153,8 @@ private slots:
 		QVERIFY2(qgetenv("DISPLAY").isEmpty() && qgetenv("WAYLAND_DISPLAY").isEmpty(), "DISPLAY / WAYLAND_DISPLAY must be unset");
 		QCoreApplication::setOrganizationName("diffmicro");
 		QCoreApplication::setApplicationName("diffmicro-gui-test");
+		// these tests run the diffmicro program (separate process); the in-process execution has its own tests (test_inprocess)
+		QSettings().setValue("execution", "process");
 	}
 
 	//--------------------------------------------------------------------------------------------------------
@@ -1105,7 +1107,8 @@ private slots:
 		if (QFileInfo::exists(data_dir() + "/out_tc_cpu")) QVERIFY(w.open_results(data_dir() + "/out_tc_cpu"));
 		w.show();
 		const QStringList files = w.save_screenshots(dir + "/png");
-		QCOMPARE(files.size(), QFileInfo::exists(data_dir() + "/out_tc_cpu") ? 7 : 4);
+		// 4 pages (+ the Live page in builds with the in-process execution) + 3 sub-pages of the results
+		QCOMPARE(files.size(), (QFileInfo::exists(data_dir() + "/out_tc_cpu") ? 7 : 4) + ((w.live() != nullptr) ? 1 : 0));
 		for (const QString &f : files)
 		{
 			QImage im(f);
