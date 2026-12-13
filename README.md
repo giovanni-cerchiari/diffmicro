@@ -152,8 +152,11 @@ through `cat` on the remote side.
   are killed at logout whatever `nohup`/`setsid` do: ask the administrator for `loginctl enable-linger <user>`.
 * Remote runs (Run > Remote runs): the runs started from this GUI (records in the settings: computer, run folder,
   process id, state, exit code); "Refresh state" asks the computers, "Attach" follows a run again in the Run page (after
-  a restart of the GUI, or a lost connection), "Copy results" copies its outputs. At start the Run page says how many
-  remote runs were still running.
+  a restart of the GUI, or a lost connection), "Copy results" copies its outputs, "Forget" removes the run from the list
+  and, if asked in its confirmation, also deletes the run folder on the remote computer (configuration copy, log, pid,
+  exit code; never the output files). The folder is deleted only if, with symbolic links resolved, it is a `run-*`
+  folder directly inside the profile's work folder with a `user.txt`, and the run is not going on; otherwise nothing is
+  deleted and the run stays in the list. At start the Run page says how many remote runs were still running.
 * Results: "Copy results..." copies the output files of a finished remote run (the `@result` lines of its log) into a
   local folder (default `<Documents>/diffmicro-remote/<run>`): azimuthal averages, image means, time sequence and log by
   default, the spectra optionally (their number and total size are shown); then the Results page opens on that folder.

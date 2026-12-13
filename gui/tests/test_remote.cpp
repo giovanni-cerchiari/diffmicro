@@ -333,7 +333,7 @@ private slots:
 		QVERIFY(script_sizes(p).contains("read -r f"));
 		QVERIFY(script_fetch(p).contains("@@F"));
 		const QStringList scripts = { start, script_follow(rd, 42, 0), script_log_from(rd, 0), script_signal(rd, 42, "TERM"),
-			script_status(rd, 42), script_version(p), script_check(p, "u it's.txt"), script_list_files(p, "/a b/"), script_sizes(p), script_fetch(p) };
+			script_status(rd, 42), script_version(p), script_check(p, "u it's.txt"), script_list_files(p, "/a b/"), script_sizes(p), script_fetch(p), script_delete_run(p, rd, 42), script_read_file(p, "v it's.txt", 1000) };
 		for (const QString &s : scripts)
 		{
 			QProcess sh;
@@ -869,6 +869,111 @@ private slots:
 		}, 30000));
 		QDir(dir).removeRecursively();
 		QDir(p.work_folder).removeRecursively();
+	}
+
+	void remote_forget()
+	{
+		// Forget, with or without the deletion of the remote run folder (fake remote = this computer)
+		if (!have_diffmicro()) QSKIP("no diffmicro");
+		const QString work = nasty_work("forget");
+		remote_profile p = fake_profile(work);
+		QDir().mkpath(work);
+		const QString wabs = QDir(work).canonicalPath();
+		auto make_run = [&](const QString &id, bool rc) {
+			remote_run_record r;
+			r.id = id;
+			r.profile = p;
+			r.run_dir = wabs + "/" + id;
+			r.pid = 999999999;   // no such process
+			r.state = rc ? "finished" : "running";
+			r.exit_code = 0;
+			r.output_folder = work + "/out";
+			QDir().mkpath(r.run_dir);
+			write_all(r.run_dir + "/user.txt", "x\n");
+			write_all(r.run_dir + "/log.txt", "@done status=ok\n");
+			if (rc) write_all(r.run_dir + "/rc", "0\n");
+			save_run_record(r);
+			return r;
+		};
+		QDir().mkpath(work + "/out");
+		write_all(work + "/out/result.mat", "data");
+		const remote_run_record a = make_run("run-20261213-120000-000a", true);
+		const remote_run_record b = make_run("run-20261213-120000-000b", true);
+		remote_runs_dialog d;
+		QVERIFY(d.select_id(a.id));
+		QVERIFY(d.forget_question(a.id).contains(a.run_dir) && d.forget_question(a.id).contains("never deleted"));
+		QString msg;
+		// forget only: the folder stays
+		QVERIFY(d.forget(a.id, false, msg));
+		remote_run_record gone;
+		QVERIFY(!load_run_record(a.id, gone));
+		QVERIFY(QFileInfo::exists(a.run_dir + "/log.txt"));
+		// forget and delete: only that folder
+		QVERIFY2(d.forget(b.id, true, msg), qPrintable(msg));
+		QVERIFY2(msg.contains("deleted " + b.run_dir), qPrintable(msg));
+		QVERIFY(!QFileInfo::exists(b.run_dir));
+		QVERIFY(QFileInfo::exists(a.run_dir + "/log.txt"));
+		QVERIFY(QFileInfo::exists(work + "/out/result.mat"));
+		remote_run_record tmp;
+		QVERIFY(!load_run_record(b.id, tmp));
+		QVERIFY(d.info_text().contains("forgotten"));
+		// already gone: forgotten, said so
+		const remote_run_record c = make_run("run-20261213-120000-000c", true);
+		QDir(c.run_dir).removeRecursively();
+		QVERIFY2(d.forget(c.id, true, msg), qPrintable(msg));
+		QVERIFY(msg.contains("did not exist"));
+		// still going (no rc, the process is diffmicro of this run): neither deleted nor forgotten
+		remote_run_record e = make_run("run-20261213-120000-000e", false);
+		QProcess live;
+		live.start("sh", { "-c", "sleep 60", "dmgui-run", e.run_dir + "/user.txt" });
+		QVERIFY(live.waitForStarted());
+		e.pid = live.processId();
+		save_run_record(e);
+		QVERIFY(d.forget_question(e.id).contains("still running"));
+		QVERIFY(!d.forget(e.id, true, msg));
+		QVERIFY2(msg.contains("still going"), qPrintable(msg));
+		QVERIFY(QFileInfo::exists(e.run_dir + "/user.txt"));
+		QVERIFY(load_run_record(e.id, tmp));
+		live.kill();
+		live.waitForFinished();
+		// a recorded folder that is not <...>/<id>: refused here
+		remote_run_record f = make_run("run-20261213-120000-000f", true);
+		f.run_dir = wabs + "/out";
+		save_run_record(f);
+		QVERIFY(!d.forget(f.id, true, msg));
+		QVERIFY2(msg.contains("nothing deleted"), qPrintable(msg));
+		QVERIFY(QFileInfo::exists(work + "/out/result.mat"));
+		QVERIFY(load_run_record(f.id, tmp));
+		// a run folder outside the work folder: refused on the remote side
+		const QString outside = fresh_dir("forget_outside");
+		remote_run_record g = make_run("run-20261213-120000-0001", true);
+		QDir().mkpath(outside + "/" + g.id);
+		write_all(outside + "/" + g.id + "/user.txt", "x\n");
+		g.run_dir = QDir(outside).canonicalPath() + "/" + g.id;
+		save_run_record(g);
+		QVERIFY(!d.forget(g.id, true, msg));
+		QVERIFY2(msg.contains("not a run folder inside the work folder"), qPrintable(msg));
+		QVERIFY(QFileInfo::exists(outside + "/" + g.id + "/user.txt"));
+		// a symbolic link in the work folder to a folder elsewhere: refused (links resolved)
+		const QString id_h = "run-20261213-120000-0002";
+		QDir(wabs + "/" + id_h).removeRecursively();
+		QVERIFY(QFile::link(QDir(outside).canonicalPath() + "/" + g.id, wabs + "/" + id_h));
+		remote_run_record h = g;
+		h.id = id_h;
+		h.run_dir = wabs + "/" + id_h;
+		save_run_record(h);
+		QVERIFY(!d.forget(h.id, true, msg));
+		QVERIFY2(msg.contains("not a run folder inside the work folder"), qPrintable(msg));
+		QVERIFY(QFileInfo::exists(outside + "/" + g.id + "/user.txt"));
+		// not a run id of this GUI
+		remote_run_record k = make_run("run-20261213-120000-000a", true);
+		k.id = "run-x y";
+		k.run_dir = wabs + "/" + k.id;
+		save_run_record(k);
+		QVERIFY(!d.forget(k.id, true, msg));
+		QVERIFY2(msg.contains("not a run id"), qPrintable(msg));
+		QDir(work).removeRecursively();
+		QDir(outside).removeRecursively();
 	}
 
 	//--------------------------------------------------------------------------------------------------------

@@ -76,6 +76,13 @@ public:
 	bool select_id(const QString &id);
 	/*!the run panel is busy: Attach disabled*/
 	void set_busy(bool busy);
+	/*!Forget: removes the record of run id; with delete_remote, first deletes its run folder on the remote computer
+	(delete_remote_run_folder; the record is kept if that fails). The button asks first (forget_question). false: why in
+	message.*/
+	bool forget(const QString &id, bool delete_remote, QString &message);
+	/*!text of the confirmation asked by the Forget button*/
+	QString forget_question(const QString &id) const;
+	QString info_text() const;
 
 signals:
 	void attach_requested(const QString &id);

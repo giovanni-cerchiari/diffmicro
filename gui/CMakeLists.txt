@@ -123,7 +123,7 @@ if(DMGUI_BUILD_TESTS)
       "check:remote_form_and_check,remote_frames,remote_valid_file"
       "end_to_end:remote_tc_cpu,remote_fifo_cpu,remote_gpu_paths"
       "stop:remote_stop,remote_kill_after_timeout"
-      "reattach:remote_reattach,remote_reconnect"
+      "reattach:remote_reattach,remote_reconnect,remote_forget"
       "screenshots:remote_screenshots"
       "real_ssh:remote_real_ssh")
     foreach(group ${DMGUI_REMOTE_TEST_GROUPS})

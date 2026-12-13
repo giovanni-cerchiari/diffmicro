@@ -387,6 +387,22 @@ QString script_status(const QString &run_dir, qint64 pid)
 		"else sleep 1; if [ -f \"$D/rc\" ]; then echo \"@@dmgui-status finished rc=$(cat \"$D/rc\")\"; else echo \"@@dmgui-status lost\"; fi; fi";
 }
 
+QString script_delete_run(const remote_profile &p, const QString &run_dir, qint64 pid)
+{
+	// both folders resolved from the login folder (relative work folders are relative to it), symbolic links included
+	return "W=" + sh_quote_path(p.work_folder) + "; D=" + sh_quote_path(run_dir) + QString("; P=%1; ").arg(pid) +
+		"WR=$(cd \"$W\" 2>/dev/null && pwd -P) || { echo \"dmgui: cannot enter the work folder $W\" >&2; exit 90; }; "
+		"[ -d \"$D\" ] || { echo \"@@dmgui-deleted none\"; exit 0; }; "
+		"if [ ! -f \"$D/rc\" ] && kill -0 \"$P\" 2>/dev/null && " + IS_THIS_RUN + "; then "
+		"echo \"dmgui: the run is still going (process $P): its folder is not deleted\" >&2; exit 96; fi; "
+		"DR=$(cd \"$D\" 2>/dev/null && pwd -P) || { echo \"dmgui: cannot enter $D\" >&2; exit 95; }; "
+		"case \"$DR\" in \"$WR\"/run-*) ;; *) echo \"dmgui: $DR is not a run folder inside the work folder $WR: not deleted\" >&2; exit 99 ;; esac; "
+		"[ \"${DR%/*}\" = \"$WR\" ] || { echo \"dmgui: $DR is not directly inside the work folder $WR: not deleted\" >&2; exit 99; }; "
+		"[ -f \"$DR/user.txt\" ] || { echo \"dmgui: $DR has no user.txt, it does not look like a run folder: not deleted\" >&2; exit 99; }; "
+		"rm -rf -- \"$DR\" || { echo \"dmgui: $DR could not be deleted completely\" >&2; exit 91; }; "
+		"echo \"@@dmgui-deleted $DR\"";
+}
+
 QString script_list_files(const remote_profile &p, const QString &folder)
 {
 	return "W=" + sh_quote_path(p.work_folder) + "; F=" + sh_quote(folder) + "; cd \"$W\" 2>/dev/null; "
@@ -426,6 +442,35 @@ QString new_run_id()
 {
 	return "run-" + QDateTime::currentDateTime().toString("yyyyMMdd-hhmmss") + "-" +
 		QString::number(QRandomGenerator::global()->bounded(0x10000), 16).rightJustified(4, '0');
+}
+
+bool delete_remote_run_folder(const remote_run_record &r, QString &message)
+{
+	static const QRegularExpression id_re("^run-\\d{8}-\\d{6}-[0-9a-f]{4}$");
+	if (!id_re.match(r.id).hasMatch()) { message = "\"" + r.id + "\" is not a run id of this GUI: nothing deleted"; return false; }
+	const QString problem = r.profile.problem();
+	if (!problem.isEmpty()) { message = "remote profile of the run: " + problem; return false; }
+	// the recorded folder (the absolute path the start script printed) must end with /<id>; that it is directly inside
+	// the work folder is checked on the remote side, with symbolic links resolved (script_delete_run)
+	const QStringList parts = r.run_dir.split('/');
+	if (parts.size() < 2 || parts.last() != r.id || parts.contains("..") || parts.contains("."))
+	{
+		message = "the recorded run folder " + r.run_dir + " is not a folder <work folder>/" + r.id + ": nothing deleted";
+		return false;
+	}
+	const ssh_result s = ssh_run(r.profile, script_delete_run(r.profile, r.run_dir, r.pid), QByteArray(), 120000);
+	if (!s.ok())
+	{
+		QStringList lines;
+		for (const QString &l : s.err.split('\n', Qt::SkipEmptyParts)) if (l.startsWith("dmgui: ")) lines << l.mid(7);
+		message = lines.isEmpty() ? s.problem : lines.join("; ");
+		return false;
+	}
+	const QRegularExpressionMatch m = QRegularExpression("^@@dmgui-deleted (.*)$", QRegularExpression::MultilineOption).match(QString::fromLocal8Bit(s.out));
+	if (!m.hasMatch()) { message = "unexpected answer from " + r.profile.destination(); return false; }
+	message = (m.captured(1) == "none") ? ("the run folder " + r.run_dir + " did not exist any more on " + r.profile.destination())
+	                                    : ("deleted " + m.captured(1) + " on " + r.profile.destination());
+	return true;
 }
 
 //============================================================================================================

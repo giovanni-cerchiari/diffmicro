@@ -132,7 +132,8 @@ enum remote_exit_code
 	REMOTE_NO_RUN_FOLDER = 95,  //!<the run folder does not exist (removed?)
 	REMOTE_NOT_THIS_RUN = 96,   //!<the process id belongs to another program (the run has ended)
 	REMOTE_NO_FOLDER = 97,      //!<a folder to list cannot be entered
-	REMOTE_NO_FILE = 98         //!<a file to read does not exist, cannot be read or is too large
+	REMOTE_NO_FILE = 98,        //!<a file to read does not exist, cannot be read or is too large
+	REMOTE_NOT_A_RUN_FOLDER = 99 //!<a folder to delete is not a run folder directly inside the work folder
 };
 
 /*!Explanation of a failed ssh call for the user ("" if it is not a connection problem): authentication (keys only),
@@ -163,6 +164,11 @@ QString script_log_from(const QString &run_dir, qint64 offset);
 QString script_signal(const QString &run_dir, qint64 pid, const QString &signal);
 /*!"@@dmgui-status running" / "finished rc=<n>" / "lost" (ended without exit code) / "missing" (no run folder)*/
 QString script_status(const QString &run_dir, qint64 pid);
+/*!Deletes the folder of an ended run (user.txt, log.txt, pid, rc; the outputs are in path_output, not touched):
+only if, with symbolic links resolved, it is a run-* folder directly inside the work folder of p and holds a user.txt,
+and the run is not going on (no rc and process pid alive and diffmicro of this run: exit REMOTE_NOT_THIS_RUN).
+Prints "@@dmgui-deleted <folder>", or "@@dmgui-deleted none" if the folder does not exist (any more).*/
+QString script_delete_run(const remote_profile &p, const QString &run_dir, qint64 pid);
 /*!names of the regular files of a folder (one per line), the folder relative to the work folder*/
 QString script_list_files(const remote_profile &p, const QString &folder);
 /*!The content of a (small) text file, the path relative to the work folder; exit code REMOTE_NO_FILE and a "dmgui:"
@@ -273,6 +279,11 @@ struct remote_run_record
 	/*!local folder the results were copied to ("" if none)*/
 	QString local_copy;
 };
+
+/*!Deletes the remote folder of the run r (script_delete_run) after local checks: a run id of this GUI
+(run-yyyyMMdd-hhmmss-xxxx), a recorded run folder <...>/<id>, usable profile (inside the work folder: remote check). false: why in
+message (the record is not changed here). message: the deleted folder, or that it was already gone.*/
+bool delete_remote_run_folder(const remote_run_record &r, QString &message);
 
 QVector<remote_run_record> load_run_records();
 bool load_run_record(const QString &id, remote_run_record &r);

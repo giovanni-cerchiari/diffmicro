@@ -3,6 +3,7 @@ This file is part of diffmicro-gui (diffmicro project), GNU GPL v3 or later (see
 */
 #include "dmgui_remote_ui.h"
 
+#include <QApplication>
 #include <QCheckBox>
 #include <QDialogButtonBox>
 #include <QDir>
@@ -16,6 +17,7 @@ This file is part of diffmicro-gui (diffmicro project), GNU GPL v3 or later (see
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMessageBox>
 #include <QProgressBar>
 #include <QPushButton>
 #include <QRegularExpression>
@@ -309,7 +311,8 @@ remote_runs_dialog::remote_runs_dialog(QWidget *parent) : QDialog(parent)
 	m_attach->setToolTip("follow the run in the Run page (progress, log, Stop)");
 	m_copy = new QPushButton("Copy results...", this);
 	m_forget = new QPushButton("Forget", this);
-	m_forget->setToolTip("remove the run from this list (the remote run folder and the outputs are not touched)");
+	m_forget->setToolTip("remove the run from this list; asks whether its folder on the remote computer (configuration copy, "
+		"log, pid, exit code) is deleted too. The output files are never deleted");
 	QPushButton *close = new QPushButton("Close", this);
 	b->addWidget(m_refresh);
 	b->addWidget(m_attach);
@@ -325,13 +328,57 @@ remote_runs_dialog::remote_runs_dialog(QWidget *parent) : QDialog(parent)
 	connect(m_forget, &QPushButton::clicked, this, [this]() {
 		const QString id = selected_id();
 		if (id.isEmpty()) return;
-		remove_run_record(id);
-		reload();
+		QMessageBox box(QMessageBox::Question, "Forget " + id, forget_question(id), QMessageBox::NoButton, this);
+		QPushButton *only = box.addButton("Forget only", QMessageBox::AcceptRole);
+		QPushButton *both = box.addButton("Forget and delete the remote folder", QMessageBox::DestructiveRole);
+		box.addButton(QMessageBox::Cancel);
+		box.setDefaultButton(only);
+		box.exec();
+		if (box.clickedButton() != only && box.clickedButton() != both) return;
+		QString message;
+		const bool ok = forget(id, box.clickedButton() == both, message);
+		if (!ok) QMessageBox::warning(this, "Forget " + id, message);
 	});
 	connect(m_table, &QTableWidget::itemSelectionChanged, this, [this]() { update_buttons(); });
 	reload();
 	resize(1100, 420);
 }
+
+QString remote_runs_dialog::forget_question(const QString &id) const
+{
+	remote_run_record r;
+	if (!load_run_record(id, r)) return "no run " + id;
+	QString t = "Remove the run " + id + " from this list?\n\nIts folder on " + r.profile.destination() + ":\n    " + r.run_dir +
+		"\n(copy of the configuration, log, process id, exit code) can be deleted too. The output files in " +
+		(r.output_folder.isEmpty() ? QString("path_output") : r.output_folder) + " are never deleted.";
+	if (r.state == "running") t += "\n\nThe run is recorded as still running: its folder is not deleted while it goes on (Refresh state first).";
+	return t;
+}
+
+bool remote_runs_dialog::forget(const QString &id, bool delete_remote, QString &message)
+{
+	remote_run_record r;
+	if (!load_run_record(id, r)) { message = "no run " + id; return false; }
+	message.clear();
+	if (delete_remote)
+	{
+		QApplication::setOverrideCursor(Qt::WaitCursor);
+		const bool ok = delete_remote_run_folder(r, message);
+		QApplication::restoreOverrideCursor();
+		if (!ok)
+		{
+			message = "The run was not forgotten: " + message;
+			m_info->setText(message);
+			return false;
+		}
+	}
+	remove_run_record(id);
+	m_info->setText("run " + id + " forgotten" + (message.isEmpty() ? QString() : ("; " + message)));
+	reload();
+	return true;
+}
+
+QString remote_runs_dialog::info_text() const { return m_info->text(); }
 
 void remote_runs_dialog::reload()
 {
