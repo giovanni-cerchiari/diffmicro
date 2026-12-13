@@ -59,7 +59,6 @@ only the upper half of the averaged power spectra.
 #include "power_spectra.h"
 #include "diffmicro_log.h"
 #include "correlation.h"
-#include "diffmicro_display.h"
 #include "diffmicro_progress.h"
 #include "diffmicro_engine.h"
 #include "diffmicro_context.h"
@@ -71,10 +70,6 @@ only the upper half of the averaged power spectra.
 #include <utility>
 #include <vector>
 #include <sstream>
-#ifdef DIFFMICRO_WITH_OPENCV_GUI
-#include "diffmicro_config_window.h"
-#include "diffmicro_display_opencv.h"
-#endif
 #ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -92,16 +87,6 @@ static std::atomic<bool> s_stop_flag(false);
 
 /*!run control of the program outside a run: '@' lines of command-line / configuration errors and of --check*/
 static run_control s_cli_rc;
-
-/*!GRAPH_MODE displays of this build (nullptr: none, the run proceeds without graphs)*/
-static const diffmicro_display_backend *cli_display_backend()
-{
-#ifdef DIFFMICRO_WITH_OPENCV_GUI
-	return diffmicro_display_opencv_backend();
-#else
-	return nullptr;
-#endif
-}
 
 #ifdef _WIN32
 static BOOL WINAPI console_ctrl_handler(DWORD type)
@@ -149,14 +134,14 @@ static void stop_handlers_install()
 
 static void print_usage(std::ostream &out)
 {
-	out << "usage : diffmicro [options] [user.txt]" << std::endl
+	out << "usage : diffmicro [options] user.txt" << std::endl
 		<< std::endl
-		<< "  diffmicro user.txt        run with the configuration file; no window is opened unless the file" << std::endl
-		<< "                            asks for it (\"start 0\": configuration window, \"GRAPH_MODE 1\": graphs)" << std::endl
-		<< "  diffmicro                 open the configuration window (preloaded from ./user.txt if valid)" << std::endl
+		<< "  diffmicro user.txt        run with the configuration file (\"start 1\"); no window is opened" << std::endl
+		<< "  diffmicro-gui [user.txt]  the graphical interface (separate program): configuration form, images, runs" << std::endl
+		<< "                            with live graphs, results. It replaces the configuration window and the" << std::endl
+		<< "                            GRAPH_MODE windows of earlier versions of diffmicro" << std::endl
 		<< std::endl
 		<< "options :" << std::endl
-		<< "  --gui                     open the configuration window preloaded from user.txt" << std::endl
 		<< "  --check                   load and validate user.txt only: print the errors, or \"configuration valid\"" << std::endl
 		<< "                            and the derived values (images, averages, delays, output files). Nothing is" << std::endl
 		<< "                            computed or written. Exit code 0 (valid) or 1 (invalid)" << std::endl
@@ -167,10 +152,15 @@ static void print_usage(std::ostream &out)
 		<< "                              @result kind=<spectra|azimuthal|means|time_sequence|log> file=<path>" << std::endl
 		<< "                              @error msg=<text>" << std::endl
 		<< "                              @done status=<ok|invalid|error|stopped>" << std::endl
-		<< "  --no-wait                 never wait for a key at the end (Windows: no \"pause\" after the configuration" << std::endl
-		<< "                            window). Runs with a configuration file never wait in any case" << std::endl
+		<< "  --no-wait                 accepted for compatibility (the program never waits for a key)" << std::endl
 		<< "  --version                 print the version and exit" << std::endl
 		<< "  -h, --help                this message" << std::endl
+		<< "  --gui                     no longer available (exit code 1): use diffmicro-gui [user.txt]" << std::endl
+		<< std::endl
+		<< "legacy fields of user.txt : \"start 0\" (earlier: open the configuration window) is refused with exit code 1:" << std::endl
+		<< "             write \"start 1\", add --set start=1, or open the file with diffmicro-gui. \"GRAPH_MODE 1\"" << std::endl
+		<< "             (earlier: graph windows) prints a warning and the run proceeds without graphs; diffmicro-gui" << std::endl
+		<< "             shows the graphs live for runs in its own process (Live page)." << std::endl
 		<< std::endl
 		<< "input images : the .tif / .tiff / .png files of path_images (any case), sorted by the last number in their" << std::endl
 		<< "             name; 8 or 16-bit unsigned grayscale, all of the size and depth of the first one. Colour," << std::endl
@@ -184,9 +174,6 @@ static void print_usage(std::ostream &out)
 		<< std::endl
 		<< "environment : DIFFMICRO_LEGACY_TIMECORR=1 original time correlation on the GPU; DIFFMICRO_TC_GROUP_FREQS=n" << std::endl
 		<< "              wavevectors per group of the GPU time correlation (testing)." << std::endl;
-	if (false == graph_mode_available(cli_display_backend()))
-		out << "This build has no graphical interface (DIFFMICRO_WITH_OPENCV_GUI=OFF): the configuration window is not" << std::endl
-			<< "available and GRAPH_MODE 1 runs without graphs." << std::endl;
 }
 
 /*!Exit with code 1 after a configuration error. The messages have already been written to std::cerr:
@@ -198,75 +185,33 @@ here they become @error lines (those of cfg.load(), then msg).*/
 	cli_exit(DIFFMICRO_EXIT_INVALID, "");
 }
 
-/*This function decides whether the interactive configuration window is opened, and opens it if needed.
-If force_start_gui is false (file given on the command line) the file is only loaded, and the GUI is opened only if the file asks for it ("start 0").
-No window is created when the GUI is not opened.
-Returns false if the program must stop: invalid file (the file is not modified), or GUI requested but not available
-(build with DIFFMICRO_WITH_OPENCV_GUI=OFF, or no display). The reason is printed on std::cerr.
-In the GUI the user's file is written only after the values have been confirmed and checked with load().
-flg_gui_opened is set to true if the configuration window was shown.*/
-static bool start_gui(diffmicro_user_interface &useri, std::string file_ui, bool force_start_gui, bool &flg_gui_opened)
+/*!The configuration window of earlier versions was requested (no configuration file, --gui, or "start 0" in the file).
+It was replaced by the separate program diffmicro-gui (Phase 3c of the GUI plan): message on std::cerr (and @error),
+exit code 1. why: what asked for the window; file: the configuration file named on the command line ("" if none);
+hint: an additional line (none if empty).*/
+[[noreturn]] static void exit_gui_moved(const std::string &why, const std::string &file, const std::string &hint = "")
 {
-	std::string why, request;
-
-	flg_gui_opened = false;
-
-	if (false == force_start_gui)
-	{
-		// Non-interactive use: the configuration file was given on the command line.
-		// An invalid file is an error. It must not enter the GUI loop: with "start 1" all_setted()
-		// can be satisfied without a user (e.g. an empty image folder exists), so the loop would
-		// never end and would rewrite the user's file on every pass.
-		if (0 == file_ui.size())
-		{
-			std::cerr << "error : empty name of the configuration file" << std::endl;
-			return false;
-		}
-		if (false == useri.load(file_ui))
-		{
-			std::cerr << "error : invalid configuration file \"" << file_ui << "\" (see the message above). Nothing done, the file was not modified." << std::endl;
-			return false;
-		}
-		// "start 1": run with the values of the file, no window is created
-		if (true == useri.flg_start) return true;
-		// "start 0" in a valid file asks for the GUI
-		request = "the configuration file \"" + file_ui + "\" asks for it (\"start 0\")";
-	}
-	else
-	{
-		request = "no configuration file or --gui on the command line";
-	}
-
-	if (false == gui_display_available(cli_display_backend(), why))
-	{
-		std::cerr << "error : the interactive configuration window was requested (" << request << "), but " << why << "." << std::endl
-			<< "        To run without windows use a valid configuration file with \"start 1\" : diffmicro <user.txt>" << std::endl;
-		return false;
-	}
-
-#ifdef DIFFMICRO_WITH_OPENCV_GUI
-	run_configuration_window(file_ui, useri);
-	flg_gui_opened = true;
-	return true;
-#else
-	return false; // not reached: gui_display_available() is false without the GUI
-#endif
+	const std::string msg = "error : " + why + " : the configuration window of diffmicro is now the separate program diffmicro-gui";
+	std::cerr << msg << std::endl
+		<< "        diffmicro-gui " << ((0 < file.size()) ? file : std::string("[user.txt]"))
+		<< " : prepare, check and run a configuration (live graphs), show the results" << std::endl
+		<< "        diffmicro user.txt : run a configuration file with \"start 1\" here, without windows (diffmicro --help)" << std::endl;
+	if (0 < hint.size()) std::cerr << "        " << hint << std::endl;
+	progress_error(s_cli_rc, msg);
+	cli_exit(DIFFMICRO_EXIT_INVALID, "");
 }
 
 static int diffmicro_main(int argc, char* argv[])
 {
 	std::string path_ui;
-	std::string why;
 	bool flg_file_init = false;
 	bool flg_gui_requested = false;
-	bool flg_gui_opened = false;
 	bool flg_check = false;
-	bool flg_no_wait = false;
 	bool flg_progress = false;
 	std::vector< std::pair<std::string, std::string> > overrides;
 	std::string usage_error;
 	int iarg;
-	// the configuration of the run (edited by the configuration window if it is opened)
+	// the configuration of the run
 	diffmicro_user_interface useri;
 
 	// (the SIGINT / SIGTERM handlers are installed by main, or earlier: see early_stop_handlers below)
@@ -292,7 +237,7 @@ static int diffmicro_main(int argc, char* argv[])
 		else if ("--gui" == arg)      flg_gui_requested = true;
 		else if ("--check" == arg)    flg_check = true;
 		else if ("--progress" == arg) {}
-		else if ("--no-wait" == arg)  flg_no_wait = true;
+		else if ("--no-wait" == arg)  {}
 		else if (("--set" == arg) || (0 == arg.compare(0, 6, "--set=")))
 		{
 			std::string kv;
@@ -316,16 +261,14 @@ static int diffmicro_main(int argc, char* argv[])
 		else
 			usage_error = "more than one configuration file on the command line (" + path_ui + ", " + arg + ")";
 	}
-	if ((0 == usage_error.size()) && flg_check && flg_gui_requested) usage_error = "--check and --gui cannot be used together";
 	if ((0 == usage_error.size()) && flg_check && (false == flg_file_init)) usage_error = "--check needs a configuration file";
-	if ((0 == usage_error.size()) && (0 < overrides.size()) && ((false == flg_file_init) || flg_gui_requested))
-		usage_error = "--set needs a configuration file and cannot be used with --gui";
+	if ((0 == usage_error.size()) && (0 < overrides.size()) && (false == flg_file_init) && (false == flg_gui_requested))
+		usage_error = "--set needs a configuration file";
 	if (0 < usage_error.size())
 	{
 		print_usage(std::cerr);
 		cli_exit(DIFFMICRO_EXIT_INVALID, "error : " + usage_error);
 	}
-	if (false == flg_file_init) path_ui = "user.txt";
 	useri.cfg_overrides = overrides;
 
 	std::cout <<"==============================================================="<<std::endl;
@@ -336,6 +279,10 @@ static int diffmicro_main(int argc, char* argv[])
 	std::cout <<"under certain conditions;  visit : https://www.gnu.org/licenses/ for details."<<std::endl;
 	std::cout <<"==============================================================="<<std::endl;
 
+	// requests for the configuration window of earlier versions (now diffmicro-gui): nothing is loaded or run
+	if (true == flg_gui_requested) exit_gui_moved("--gui", path_ui);
+	if (false == flg_file_init) exit_gui_moved("no configuration file on the command line", "");
+
 	if (true == flg_check)
 	{
 		// validation only: nothing is computed or written
@@ -345,35 +292,31 @@ static int diffmicro_main(int argc, char* argv[])
 			std::cerr << msg << std::endl;
 			exit_invalid(useri, msg);
 		}
-		print_check_summary(useri, cli_display_backend(), std::cout, std::cerr);
+		print_check_summary(useri, std::cout, std::cerr);
 		progress_done(s_cli_rc, "ok");
 		return DIFFMICRO_EXIT_OK;
 	}
 
-	// The configuration window is opened only on request: no file on the command line, --gui,
-	// or "start 0" in the file (decided in start_gui). Otherwise no window is created.
-	const bool flg_interactive = (false == flg_file_init) || (true == flg_gui_requested);
-	if (true == flg_interactive)
+	// An invalid file is an error (the file is not modified)
+	if (0 == path_ui.size())
 	{
-		if (false == gui_display_available(cli_display_backend(), why))
-		{
-			const std::string msg = "error : the interactive configuration window was requested (no configuration file or --gui), but " + why + ".";
-			std::cerr << msg << std::endl
-				<< "        To run without windows use a valid configuration file with \"start 1\" : diffmicro <user.txt>" << std::endl;
-			progress_error(s_cli_rc, msg);
-			cli_exit(DIFFMICRO_EXIT_INVALID, "");
-		}
-		// preload the file (if it exists) into the window. With a file and no --gui, start_gui loads it
-		// (once, so that its error messages are not repeated)
-		if (0 < path_ui.size())	useri.load(path_ui);
+		const std::string msg = "error : empty name of the configuration file";
+		std::cerr << msg << std::endl;
+		exit_invalid(useri, msg);
 	}
-
-	// start the graphical user interface (only if requested), or stop if the configuration file is invalid
-	if (false == start_gui(useri, path_ui, flg_interactive, flg_gui_opened))
-		exit_invalid(useri, "error : no valid configuration, or the configuration window cannot be opened : nothing done"); // (start_gui wrote why)
+	if (false == useri.load(path_ui))
+	{
+		const std::string msg = "error : invalid configuration file \"" + path_ui + "\" (see the message above). Nothing done, the file was not modified.";
+		std::cerr << msg << std::endl;
+		exit_invalid(useri, msg);
+	}
+	// "start 0" asked earlier versions for the configuration window
+	if (false == useri.flg_start)
+		exit_gui_moved("\"start 0\" in \"" + path_ui + "\" asks for the configuration window", path_ui,
+			"to run this file here: write \"start 1\" in it, or add --set start=1");
 
 	// the run: its own state (run context), the streams and '@' lines of this program, the stop flag of the signal
-	// handlers, the GRAPH_MODE displays of this build
+	// handlers
 	int code;
 	{
 		dm_context ctx;
@@ -382,17 +325,10 @@ static int diffmicro_main(int argc, char* argv[])
 		ctx.rc.err = &std::cerr;
 		ctx.rc.progress_lines = flg_progress;
 		ctx.rc.stop_flag = &s_stop_flag;
-		ctx.display_backend = cli_display_backend();
 		code = dm::engine::run(ctx);
 	}
 	// as before the run context: a failed or stopped run ends the program at once (no destructors / atexit handlers)
 	if (DIFFMICRO_EXIT_OK != code) std::_Exit(code);
-#ifdef _WIN32
-	// keep the console open only for interactive use (e.g. started with a double click); never when
-	// started from a script or another program with a configuration file
-	if ((true == flg_gui_opened) && (false == flg_no_wait)) system("pause");
-#endif
-	(void)(flg_no_wait);
 	return DIFFMICRO_EXIT_OK;
 }
 

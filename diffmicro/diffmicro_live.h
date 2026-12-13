@@ -18,10 +18,11 @@ This file is part of diffmicro.
 /*!
 \file diffmicro_live.h
 Live views of a run: the intermediate results that the GRAPH_MODE windows of the command-line program showed
-(diffmicro_display_opencv.cpp), delivered to an observer while the computation runs (dm::engine, diffmicro_engine.h).
+(diffmicro_display_opencv.cpp, removed in Phase 3c of the GUI plan; last in commit 10b2d22), delivered to an observer
+while the computation runs (dm::engine, diffmicro_engine.h).
 Standard C++ only.
 
-What the GRAPH_MODE windows showed, and when (diffmicro_display.h / power_spectra.cpp / timecorr_gpu.cu), and the
+What the GRAPH_MODE windows showed, and when (as called from power_spectra.cpp / timecorr_gpu.cu up to 10b2d22), and the
 hook that replaces each one here:
   "read image" + "read image histogram" (display_read): the first image of the series, once, with a histogram of
       unit-width bins from 0 to its maximum                                          -> image(): the image being read,

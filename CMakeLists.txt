@@ -4,13 +4,12 @@
 #   cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 #   cmake --build build -j
 #
-# Dependencies: CUDA toolkit (cudart, cufft), FFTW3 (double + float + threads), OpenCV (core, imgproc, imgcodecs;
-# highgui only with DIFFMICRO_WITH_OPENCV_GUI=ON).
-# Optional: MATLAB engine for the final plot (-DDIFFMICRO_WITH_MATLAB=ON).
+# Dependencies: CUDA toolkit (cudart, cufft), FFTW3 (double + float + threads), OpenCV (core, imgproc, imgcodecs: image
+# loading only). Optional: Qt 6 for qtfigure and diffmicro-gui; MATLAB engine for the final plot (-DDIFFMICRO_WITH_MATLAB=ON).
 #
-# -DDIFFMICRO_WITH_OPENCV_GUI=OFF builds a command-line-only program (no OpenCV highgui, no windows):
-# "diffmicro user.txt" with "start 1" is the only way to run it (GRAPH_MODE 1 runs without graphs).
-# -DDIFFMICRO_BUILD_DEMOS=ON also builds the old demo / test programs of the source tree.
+# The command-line program opens no window: "diffmicro user.txt" (with "start 1") runs it. The OpenCV configuration
+# window and GRAPH_MODE windows of earlier versions (display_opencv/) were removed; diffmicro-gui replaces them
+# (last commit containing them: 10b2d22).
 
 cmake_minimum_required(VERSION 3.18)
 
@@ -25,9 +24,7 @@ endif()
 project(diffmicro LANGUAGES CXX CUDA)
 
 option(DIFFMICRO_WITH_MATLAB "Plot the azimuthal averages through the MATLAB engine at the end of the run" OFF)
-option(DIFFMICRO_WITH_OPENCV_GUI "Old OpenCV configuration window and GRAPH_MODE displays (needs OpenCV highgui)" ON)
 option(DIFFMICRO_BUILD_TESTS "Tests (CTest): diffmicro_format library, command-line runs on testdata" ON)
-option(DIFFMICRO_BUILD_DEMOS "Old demo and test programs of the source tree (not needed by diffmicro)" OFF)
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
@@ -39,11 +36,7 @@ set(CMAKE_CUDA_STANDARD 17)
 set(CMAKE_CUDA_STANDARD_REQUIRED ON)
 
 find_package(CUDAToolkit REQUIRED)
-if(DIFFMICRO_WITH_OPENCV_GUI)
-  find_package(OpenCV REQUIRED COMPONENTS core imgproc imgcodecs highgui)
-else()
-  find_package(OpenCV REQUIRED COMPONENTS core imgproc imgcodecs)
-endif()
+find_package(OpenCV REQUIRED COMPONENTS core imgproc imgcodecs)
 find_package(Threads REQUIRED)
 
 # ---- FFTW3 (double, float, threads) -------------------------------------------
@@ -71,11 +64,8 @@ endif()
 #                      and readers of the output files (diffmicro/format/, namespace dmf). Used by the program and
 #                      by programs that prepare configurations or read results (GUI).
 #   diffmicro_core     static library: the computation (CPU/GPU paths, FFTs, azimuthal averages, image loading,
-#                      progress / stop / output files). No main(), no OpenCV GUI (displays through diffmicro_display.h).
-#   diffmicro_display_opencv  static library (DIFFMICRO_WITH_OPENCV_GUI only): the OpenCV figure library display_opencv/
-#   diffmicro          the command-line program: main() + core; with DIFFMICRO_WITH_OPENCV_GUI also the old
-#                      configuration window and the GRAPH_MODE displays
-#   demo programs      optional (DIFFMICRO_BUILD_DEMOS), see below
+#                      progress / stop / output files, engine API with live views). No main(), no window.
+#   diffmicro          the command-line program: main() + core
 set(SRC diffmicro)
 set(CORE_CXX_SOURCES
   ${SRC}/correlation_cpu.cpp
@@ -105,34 +95,6 @@ set(CORE_CUDA_SOURCES
   ${SRC}/cpp-routine/cuda_init.cu
   ${SRC}/timecorr_gpu.cu
 )
-# OpenCV figure library (windows, plots, controls), used by the old GUI and by some demos
-set(DISPLAY_OPENCV_SOURCES
-  ${SRC}/display_opencv/analysis_opencv.cpp
-  ${SRC}/display_opencv/button_opencv.cpp
-  ${SRC}/display_opencv/configure_gui_opencv.cpp
-  ${SRC}/display_opencv/control_opencv.cpp
-  ${SRC}/display_opencv/figure_opencv.cpp
-  ${SRC}/display_opencv/keyboard_opencv.cpp
-  ${SRC}/display_opencv/marker_draw_opencv.cpp
-  ${SRC}/display_opencv/minmax_trackbar_opencv.cpp
-  ${SRC}/display_opencv/mouse_opencv.cpp
-  ${SRC}/display_opencv/overlay_opencv.cpp
-  ${SRC}/display_opencv/single_value_trackbar_opencv.cpp
-  ${SRC}/display_opencv/textbox_opencv.cpp
-  ${SRC}/display_opencv/trackbar_opencv.cpp
-  ${SRC}/display_opencv/window_control_opencv.cpp
-  ${SRC}/display_opencv/window_display_opencv.cpp
-  ${SRC}/display_opencv/window_history_opencv.cpp
-)
-# old OpenCV GUI of the program: configuration window and GRAPH_MODE displays
-# (diffmicro_ui.cpp/.h, an unused older declaration of the configuration class, is not built)
-set(CLI_GUI_SOURCES
-  ${SRC}/diffmicro_config_window.cpp
-  ${SRC}/diffmicro_display_opencv.cpp
-  ${SRC}/diffmicro_io_allsetted.cpp
-  ${SRC}/diffmicro_io_initialization.cpp
-)
-
 set(FORMAT_SOURCES
   ${SRC}/format/dmf_config.cpp
   ${SRC}/format/dmf_outputs.cpp
@@ -157,7 +119,7 @@ add_library(diffmicro_core STATIC ${CORE_CXX_SOURCES} ${CORE_CUDA_SOURCES})
 target_include_directories(diffmicro_core PUBLIC
   ${SRC} ${SRC}/cpp-routine
   ${FFTW3_INCLUDE_DIR} ${OpenCV_INCLUDE_DIRS})
-# OpenCV: core, imgproc, imgcodecs only (image loading); highgui is linked by the GUI targets
+# OpenCV: core, imgproc, imgcodecs only (image loading)
 target_link_libraries(diffmicro_core PUBLIC
   diffmicro_format
   CUDA::cudart CUDA::cufft
@@ -170,25 +132,9 @@ if(DIFFMICRO_WITH_MATLAB)
   target_link_libraries(diffmicro_core PUBLIC ${Matlab_ENG_LIBRARY} ${Matlab_MX_LIBRARY})
 endif()
 
-# ---- OpenCV figure library ------------------------------------------------------
-if(DIFFMICRO_WITH_OPENCV_GUI OR DIFFMICRO_BUILD_DEMOS)
-  if(NOT DIFFMICRO_WITH_OPENCV_GUI)
-    find_package(OpenCV REQUIRED COMPONENTS core imgproc imgcodecs highgui)
-  endif()
-  add_library(diffmicro_display_opencv STATIC ${DISPLAY_OPENCV_SOURCES})
-  target_include_directories(diffmicro_display_opencv PUBLIC ${SRC}/display_opencv)
-  # uses global_define.h and the string / directory routines of the core
-  target_link_libraries(diffmicro_display_opencv PUBLIC diffmicro_core opencv_highgui PRIVATE diffmicro_build_flags)
-endif()
-
 # ---- diffmicro (command line) ----------------------------------------------------
 add_executable(diffmicro ${SRC}/diffmicro.cpp)
 target_link_libraries(diffmicro PRIVATE diffmicro_core diffmicro_build_flags)
-if(DIFFMICRO_WITH_OPENCV_GUI)
-  target_sources(diffmicro PRIVATE ${CLI_GUI_SOURCES})
-  target_compile_definitions(diffmicro PRIVATE DIFFMICRO_WITH_OPENCV_GUI)
-  target_link_libraries(diffmicro PRIVATE diffmicro_display_opencv)
-endif()
 
 # version string (diffmicro --version): "git describe" of the sources, regenerated at every build
 # (the header is rewritten only when the description changes). Without git: a fixed text.
@@ -203,28 +149,12 @@ add_dependencies(diffmicro_core diffmicro_version)
 target_compile_definitions(diffmicro_core PRIVATE DIFFMICRO_HAVE_VERSION_HEADER)
 target_include_directories(diffmicro_core PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
 
-# ---- demo and test programs (not part of diffmicro) -------------------------------
-# Old development programs. Their main() was renamed (e.g. popo_main) when they were part of the
-# Visual Studio project of diffmicro; here each one is built as its own program with that function as main().
-if(DIFFMICRO_BUILD_DEMOS)
-  # function_name: the renamed main() of the file
-  function(diffmicro_demo name file function_name)
-    add_executable(${name} ${file})
-    target_compile_definitions(${name} PRIVATE ${function_name}=main)
-    target_link_libraries(${name} PRIVATE diffmicro_core diffmicro_build_flags ${ARGN})
-  endfunction()
-  # not built, they do not compile (older than the current code, not fixed):
-  #   Test_CPUvsGPU.cpp (lll_main): uses functions that no longer exist (initilize_display, close_display,
-  #                                 diffmicro_user_interface::variables_to_gui, start_gui with 2 arguments)
-  #   test_img_to_dev.cpp (zdf_main): passes unsigned long long to INDEX& (std::uint64_t) arguments
-  #   test_Cpu_Gpu.cpp (popo_main), cpu_gpu_load_next.cpp (dfd_main), memory_managment_timeseries_demo.cpp (ddd_main),
-  #   timeavg_correlation_gpu.cpp (sdsdf_main): written on the global state of the computation (useri, deviceProp,
-  #                                 s_*, dev_*, cuda_init()), which is now the run context dm_context
-  #                                 (diffmicro_context.h); the engine (diffmicro_engine.h) is the API for programs
-  diffmicro_demo(diffmicro_timeavg_by_correlation_demo ${SRC}/timeavg_by_correlation_demo.cpp dd_main diffmicro_display_opencv)
-  add_executable(diffmicro_prova_opencv ${SRC}/display_opencv/prova_opencv.cpp)
-  target_link_libraries(diffmicro_prova_opencv PRIVATE diffmicro_display_opencv diffmicro_build_flags)
-endif()
+# ---- old development programs (not built) ---------------------------------------------------------
+# test_Cpu_Gpu.cpp, cpu_gpu_load_next.cpp, Test_CPUvsGPU.cpp, test_img_to_dev.cpp (in diffmicro/): their main() was renamed
+# when they were part of the Visual Studio project; they are written on the former global state of the computation (now
+# the run context dm_context, diffmicro_context.h) or on functions that no longer exist, and do not compile. The engine
+# (diffmicro_engine.h) is the API for programs. The demos built on the OpenCV display library (timeavg_by_correlation_demo,
+# timeavg_correlation_gpu, memory_managment_timeseries_demo, display_opencv/prova_opencv) were removed with it.
 
 # ---- tests (ctest) -----------------------------------------------------------------
 # DIFFMICRO_TESTDATA_DIR: folder with the test images and reference outputs (testdata/brownian_128, cfg_*.txt,

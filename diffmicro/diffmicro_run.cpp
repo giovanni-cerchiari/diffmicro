@@ -51,16 +51,14 @@ dm_context::~dm_context()
 static void run_body(dm_context &ctx)
 {
 	INDEX dimx = 0, dimy = 0;
-	std::string why;
 
 	run_checkpoint(ctx.rc);
 
-	// graphs during the computation only if the file asks for them explicitly (GRAPH_MODE 1) and they can be shown
-	if ((true == ctx.ui.flg_graph_mode) && (false == gui_display_available(ctx.display_backend, why)))
-	{
-		ctx.err() << "warning : the configuration file asks for graphs during the computation (GRAPH_MODE 1), but " << why << " : running without graphs." << std::endl;
-		ctx.ui.flg_graph_mode = false;
-	}
+	// GRAPH_MODE 1 (legacy field: the graph windows of earlier versions). The graphs are the live views of a program that
+	// runs the engine with a live observer (diffmicro-gui, runs in its own process); without one the run has no graphs.
+	if ((true == ctx.ui.flg_graph_mode) && (nullptr == ctx.live))
+		ctx.err() << "warning : the configuration file asks for graphs during the computation (GRAPH_MODE 1) : "
+			<< "graphs are shown live by diffmicro-gui (run it in this program) : running without graphs." << std::endl;
 
 	init_log(ctx, ctx.ui.file_list.size());
 	ctx.general_stw.start();
@@ -69,12 +67,9 @@ static void run_body(dm_context &ctx)
 	ctx.image_ref = dm_image_reference();
 	if (false == load_image(ctx.image_ref, ctx.err(), ctx.ui.file_list[0], dimy, dimx, false, NULL))
 		run_fail("cannot read the first image " + ctx.ui.file_list[0]);
-	if (ctx.ui.flg_graph_mode)
-		open_graph_mode(ctx, dimx, dimy, ctx.ui.file_list.size());
 	std::vector<unsigned short> im(dimx * dimy);
 	if (false == load_image(ctx.image_ref, ctx.err(), ctx.ui.file_list[0], dimy, dimx, true, im.data()))
 		run_fail("cannot read the first image " + ctx.ui.file_list[0]);
-	if (ctx.ui.flg_graph_mode) display_read(ctx, im.data());
 	ctx.live_first_image = im.data(); // delivered to the live views once their geometry is known (calc_power_spectra)
 
 	if (!ctx.ui.flg_execution_mode)
@@ -132,8 +127,6 @@ static void run_body(dm_context &ctx)
 	// all outputs written: they get their final names now (@result lines; a failed rename ends the run with code 2)
 	outputs_commit(ctx.rc);
 
-	//--------------------------------------------------------------
-	close_graph_mode(ctx); // no-op without GRAPH_MODE 1
 	close_log(ctx);
 }
 
@@ -163,12 +156,10 @@ int diffmicro_run(dm_context &ctx)
 		code = DIFFMICRO_EXIT_RUNTIME;
 		msg = std::string("error : unexpected exception : ") + e.what();
 	}
-	code = run_end_cleanup(ctx.rc, code, msg);
-	if (true == ctx.graph_mode_open) close_graph_mode(ctx);
-	return code;
+	return run_end_cleanup(ctx.rc, code, msg);
 }
 
-void print_check_summary(diffmicro_user_interface &useri, const diffmicro_display_backend *graph_backend, std::ostream &out, std::ostream &err)
+void print_check_summary(diffmicro_user_interface &useri, std::ostream &out, std::ostream &err)
 {
 	const INDEX n = (INDEX)(useri.file_list.size());
 	const bool flg_fifo = useri.flg_execution_mode;
@@ -202,10 +193,9 @@ void print_check_summary(diffmicro_user_interface &useri, const diffmicro_displa
 	if (true == useri.flg_write_images_avg) out << "  image means : " << useri.images_avg_filename << std::endl;
 	out << "  time sequence : " << useri.time_sequence_filename << std::endl;
 	out << "  log : " << useri.log_filename << std::endl;
-	std::string why;
-	if ((true == useri.flg_graph_mode) && (false == gui_display_available(graph_backend, why)))
-		out << "note : GRAPH_MODE 1, but " << why << " : the run would proceed without graphs" << std::endl;
+	if (true == useri.flg_graph_mode)
+		out << "note : GRAPH_MODE 1 (legacy) : diffmicro runs without graphs; diffmicro-gui shows them live for runs in its own process" << std::endl;
 	if (false == useri.flg_start)
-		out << "note : start 0 : a run opens the configuration window" << std::endl;
+		out << "note : start 0 (legacy) : \"diffmicro <file>\" refuses to run it (exit code 1); use start 1, --set start=1 or diffmicro-gui <file>" << std::endl;
 }
 

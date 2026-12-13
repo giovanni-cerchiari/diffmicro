@@ -28,7 +28,7 @@ diffmicro_engine.h).
 
 /*!
 Runs the computation of the configuration ctx.ui (already loaded and valid, see diffmicro_user_interface::load), with
-the settings of ctx.rc (streams, '@' lines, stop flag) and the displays of ctx (GRAPH_MODE backend, live views):
+the settings of ctx.rc (streams, '@' lines, stop flag) and the live views of ctx (ctx.live):
 reads the images, computes the spectra, writes the outputs under temporary names, writes the log and renames the
 outputs (outputs_commit). Ends with "@done". Returns the exit code: 0 ok, 2 runtime error, 3 stopped; on 2 and 3 the
 temporary files of the run have been removed (run_end_cleanup) and earlier results are untouched.
@@ -39,8 +39,8 @@ Must be called from one thread; the CUDA / FFTW parts are not safe against a con
 int diffmicro_run(dm_context &ctx);
 
 /*!diffmicro --check: summary of a valid configuration (loaded with ui.load): images, size, mode, averages, delays,
-output files, notes (GRAPH_MODE without graph_backend or display, start 0). The first image is read (header and
+output files, notes (legacy fields GRAPH_MODE 1 and start 0). The first image is read (header and
 pixels); a message about it goes to err.*/
-void print_check_summary(diffmicro_user_interface &ui, const diffmicro_display_backend *graph_backend, std::ostream &out, std::ostream &err);
+void print_check_summary(diffmicro_user_interface &ui, std::ostream &out, std::ostream &err);
 
 #endif

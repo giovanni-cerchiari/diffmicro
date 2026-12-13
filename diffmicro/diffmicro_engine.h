@@ -75,7 +75,6 @@ program as a separate process instead (diffmicro-gui: execution "separate proces
 
 namespace dmf { class config_document; struct user_config; }
 struct dm_context;
-struct diffmicro_display_backend;
 
 namespace dm {
 
@@ -109,9 +108,8 @@ struct run_options
 	/*!an additional stop flag read by the run (the command-line program passes the flag set by its signal handlers);
 	request_stop() works in any case*/
 	const std::atomic<bool> *stop_flag = nullptr;
-	/*!GRAPH_MODE windows (the OpenCV displays of the command-line program); nullptr: GRAPH_MODE 1 runs without graphs*/
-	const diffmicro_display_backend *graph_backend = nullptr;
-	/*!live views (nullptr: none) and their rate*/
+	/*!live views (nullptr: none) and their rate. They are the graphs of a run: GRAPH_MODE 1 (legacy field) without a live
+	observer prints a warning and the run proceeds without graphs*/
 	live_observer *live = nullptr;
 	live_settings live_rate;
 };

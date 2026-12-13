@@ -23,7 +23,7 @@ Everything a run reads or modifies lives in one dm_context object, which is pass
 to every function of the computation: the configuration of the run (ui, a copy owned by the run), the sizes of the
 memory areas, the GPU / CPU buffers and FFT plans, the functions selected for the hardware (hardware_function_selection),
 the radial look-up table, the azimuthal-average workspace, the reference image of the series, the timers and counters
-of the log, the progress counters, the display hooks (GRAPH_MODE backend and live observer) and the run control
+of the log, the progress counters, the live views (live observer) and the run control
 (progress lines, output files, stop flag: diffmicro_progress.h).
 
 Before, these were global variables (useri, s_power_spectra, dev_*_gpu / dev_*_cpu, plan / tplan / plantime, the function
@@ -232,11 +232,7 @@ struct dm_context
 	std::uint64_t write_stage_done = 0, write_stage_total = 0;
 
 	//------------------------------------------------------------------
-	// displays (diffmicro_display.h)
-	/*!GRAPH_MODE backend (the OpenCV windows of the command-line program); nullptr: none*/
-	const diffmicro_display_backend *display_backend = nullptr;
-	/*!GRAPH_MODE windows are open (open_graph_mode)*/
-	bool graph_mode_open = false;
+	// live views (diffmicro_live.h; rate control: diffmicro_display.h)
 	/*!live views (diffmicro_live.h); nullptr: none*/
 	dm::live_observer *live = nullptr;
 	dm::live_settings live_settings;

@@ -237,18 +237,6 @@ void pw_save_and_azth_avg(dm_context &ctx, unsigned int *radial_lut, INDEX start
 					if (live_due(ctx, LIVE_AZIMUTHAL, lag == ctx.live_last_lag))
 						ctx.live->azimuthal_average(lag, &(azh_avgs[lag * dimr]), lag + 1);
 				}
-
-			//--------------------------------------------------------------------
-			// Hi,yes, always me, welcome Mojtaba!
-			if (ctx.ui.flg_graph_mode)
-			{
-				for (int kk = 0; kk < npw; ++kk)
-				{
-					display_update_azhavg(ctx, dimr, &(azh_avgs[(kk + starting_index) * dimr]));
-					display_wait(ctx, 10);
-				}
-			}
-			//-------------------------------------------------------------------
 		}
 	else
 		{
@@ -333,14 +321,6 @@ bool calc_power_spectra(dm_context &ctx, INDEX dimy, INDEX dimx)
 	ctx.radial_lut_length = ctx.dim_radial_lut;
 	radial_storage_lut(dimy/2, dimx, ctx.dim_radial_lut, ctx.ram_radial_lut);
 
-	//--------------------------------------------------------------------
-	if (ctx.ui.flg_graph_mode)
-	{
-		display_radial_lut(ctx, dimy, dimx, ctx.dim_radial_lut, ctx.ram_radial_lut);
-		display_wait(ctx, 10);
-	}
-	//--------------------------------------------------------------------
-
 
 	//---------------------------------------------------------------------
 	// cuda allocation
@@ -399,10 +379,6 @@ bool calc_power_spectra(dm_context &ctx, INDEX dimy, INDEX dimx)
 		ctx.live->geometry(dimx, dimy, nimages, (true == ctx.ui.flg_write_azimuthal_avg) ? dimr : 0,
 			DIFFMICRO_MODE_FIFO == ctx.ui.execution_mode, ctx.dim_radial_lut, ctx.ram_radial_lut);
 	if ((nullptr != ctx.live_first_image) && live_due(ctx, LIVE_IMAGE, true)) ctx.live->image(0, ctx.live_first_image);
-	//---------------------------------------------------------------------
-	// this we need later to show the azimuthal averages
-	if (ctx.ui.flg_graph_mode)
-		display_open_azhavg(ctx, dimr);
 	switch (ctx.ui.execution_mode)
 	{
 	case DIFFMICRO_MODE_FIFO:
@@ -414,8 +390,6 @@ bool calc_power_spectra(dm_context &ctx, INDEX dimy, INDEX dimx)
 		ram_power_spectra = ram_power_spectra_mem.get();
 		calc_power_spectra_fifo(ctx, nimages, useri_dist_max, image_mean, dimr,
 			                      power_spectra_avg_counter, ram_power_spectra, azh_avgs);
-		if (ctx.ui.flg_graph_mode)
-			display_average_counter(ctx, ctx.ui.file_list.size(), power_spectra_avg_counter);
 		if (nullptr != ctx.live) ctx.live->average_counter(ctx.ui.file_list.size(), power_spectra_avg_counter);
 
 		break;
@@ -447,11 +421,6 @@ bool calc_power_spectra(dm_context &ctx, INDEX dimy, INDEX dimx)
 		break;
 	default:
 		break;
-	}
-	if (ctx.ui.flg_graph_mode)
-	{
-		display_image_mean(ctx, ctx.ui.file_list.size(), image_mean);
-		display_wait(ctx, 100);
 	}
 	if (nullptr != ctx.live) ctx.live->image_means(nimages, image_mean);
 
@@ -586,10 +555,6 @@ void calc_power_spectra_fifo(dm_context &ctx, INDEX nimages, INDEX &useri_dist_m
 		progress_update(ctx.rc, "correlation", 0, ctx.prog_corr_total);
 		progress_update(ctx.rc, "azimuthal", 0, ctx.prog_azh_total);
 	}
-	//----------------------------------------------------------------------
-	if (ctx.ui.flg_graph_mode)
-		display_execution_map(ctx, ctx.ui.file_list.size(), ctx.execution_map.data());
-	//---------------------------------------------------------------------
 	fifo.init(ctx.s_power_spectra.numerosity, ctx.s_load_image.dim);
 
 	// one group of ctx.s_power_spectra.numerosity lags after the other: the groups share the FIFO and the device
@@ -621,7 +586,6 @@ void calc_power_spectra_fifo(dm_context &ctx, INDEX nimages, INDEX &useri_dist_m
 		progress_update(ctx.rc, "azimuthal", ctx.prog_azh, ctx.prog_azh_total);
 	}
 	//-------------------------------------------------------------------------
-	update_execution_map(ctx, ctx.ui.file_list.size(), ctx.execution_map.data());
 	if (live_due(ctx, LIVE_EXECUTION_MAP, true)) ctx.live->execution_map(ctx.ui.file_list.size(), ctx.execution_map.data());
 	progress_finish(ctx.rc, "correlation", ctx.prog_corr_total);
 	progress_finish(ctx.rc, "azimuthal", ctx.prog_azh_total);
@@ -762,14 +726,6 @@ void power_spectra_from_dev(dm_context &ctx, INDEX n_pw, unsigned int* radial_lu
 
 	ctx.hw.copy_power_spectra_from_dev(ctx, power_spectrum_r);
 	//---------------------------------------------------------------
-	if (ctx.ui.flg_graph_mode)
-	{
-		for (int kk = 0; kk < n_pw; ++kk)
-		{
-			display_power_spectrum_r(ctx, kk + start_dist_display, &(power_spectrum_r[kk * ctx.s_power_spectra.dim]));
-			display_wait(ctx, 10);
-		}
-	}
 	if (nullptr != ctx.live)
 		for (INDEX kk = 0; kk < n_pw; ++kk)
 			if (live_due(ctx, LIVE_SPECTRUM, kk + start_dist_display == ctx.live_last_lag))
@@ -783,13 +739,5 @@ void power_spectra_from_dev(dm_context &ctx, INDEX n_pw, unsigned int* radial_lu
 	ctx.time_from_device_to_host.stop();
 
 	delete[] power_spectrum_r;
-
-	if (true == flg_debug && ctx.ui.flg_graph_mode)
-	{
-		for (i = 0; i < n_pw; ++i)
-		{
-			display_power_spectrum_normal(ctx, 0, &(ram_power_spectra[i * dim_normal]));
-		}
-	}
 
 }

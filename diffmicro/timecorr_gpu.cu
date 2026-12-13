@@ -407,28 +407,18 @@ bool build_azh_map(dm_context &ctx, INDEX dimy, INDEX dimx, INDEX nfreq, const u
 	return true;
 }
 
-/*! Display and/or write the power spectrum of lag m given in look-up-table order. */
+/*! Live views and/or file of the power spectrum of lag m given in look-up-table order. */
 void output_lag(dm_context &ctx, INDEX m, double* row_lut, std::vector<double>& normal, INDEX dimy, INDEX dimx, INDEX nfreq, INDEX dimr, MY_REAL* azh_avgs, INDEX nlags)
 {
 	if (live_due(ctx, LIVE_SPECTRUM, m + 1 == nlags)) ctx.live->power_spectrum(m, row_lut);
 	if (ctx.ui.flg_write_azimuthal_avg && live_due(ctx, LIVE_AZIMUTHAL, m + 1 == nlags))
 		ctx.live->azimuthal_average(m, &(azh_avgs[m * dimr]), m + 1);
-	if (ctx.ui.flg_graph_mode)
-	{
-		display_power_spectrum_r(ctx, m, row_lut);
-		display_wait(ctx, 10);
-	}
 	if (ctx.ui.flg_write_power_spectra)
 	{
 		radial_lut_rad_to_normal((dimy / 2) * dimx, nfreq, ctx.ram_radial_lut, row_lut, normal.data());
 		ctx.time_writing_on_disk.start();
 		write_power_spectra(ctx, m, (INDEX)(1), dimy / 2, dimx, normal.data());
 		ctx.time_writing_on_disk.stop();
-	}
-	if (ctx.ui.flg_graph_mode && ctx.ui.flg_write_azimuthal_avg)
-	{
-		display_update_azhavg(ctx, dimr, &(azh_avgs[m * dimr]));
-		display_wait(ctx, 10);
 	}
 }
 
@@ -442,7 +432,7 @@ bool calc_power_spectra_timecorr_gpu(dm_context &ctx, INDEX dimy, INDEX dimx, IN
 	const size_t frdim = (size_t)(dimy) * (dimx / 2 + 1);
 	const size_t nfreq = (size_t)(ctx.dim_radial_lut);
 	const bool flg_azh = ctx.ui.flg_write_azimuthal_avg;
-	const bool flg_rows = ctx.ui.flg_write_power_spectra || ctx.ui.flg_graph_mode;
+	const bool flg_rows = ctx.ui.flg_write_power_spectra;
 	const int nworkers = (int)(std::max<INDEX>(ctx.ui.nthread, 1));
 
 	// zero-padded length of the time FFT, as in the original code: 2^(ceil(log2 N) + 1) >= 2N
@@ -745,7 +735,7 @@ bool calc_power_spectra_timecorr_gpu(dm_context &ctx, INDEX dimy, INDEX dimx, IN
 	}
 	else if (nullptr != ctx.live)
 	{
-		// no rows on the host (no spectrum files, no GRAPH_MODE): the live views get the azimuthal averages of the lags
+		// no rows on the host (no spectrum files): the live views get the azimuthal averages of the lags
 		// and, when all the wavevectors are still on the GPU (one group), the spectra of the lags that are due
 		std::vector<double> row;
 		if (1 == n_groups) TC_CUDA(cudaMalloc(&res.d_live_row, nfreq * sizeof(double)));

@@ -168,7 +168,7 @@ bool engine::configure(const dmf::user_config &cfg)
 bool engine::check()
 {
 	if (false == m->configured) return false;
-	print_check_summary(m->ui, m->opt.graph_backend, m->out(), m->err());
+	print_check_summary(m->ui, m->out(), m->err());
 	m->flush_text();
 	return true;
 }
@@ -195,7 +195,6 @@ int engine::run()
 		ctx.rc.on_result = m->cb.result;
 		ctx.rc.on_error = m->cb.error;
 		ctx.rc.on_done = m->cb.done;
-		ctx.display_backend = m->opt.graph_backend;
 		ctx.live = m->opt.live;
 		ctx.live_settings = m->opt.live_rate;
 		if (false == m->configured)

@@ -108,30 +108,4 @@ inline void my_delete(TYPE *ptr)
 	}
 }
 
-/*! This function gets the horizontal and vertical screen sizes in pixel.
-On non-Windows systems there is no portable way to query the desktop size without
-an extra windowing dependency: the environment variables DIFFMICRO_SCREEN_WIDTH and
-DIFFMICRO_SCREEN_HEIGHT are used if set, otherwise 1920x1080 is assumed.*/
-template <typename IND>
-void GetDesktopResolution(IND& horizontal, IND& vertical)
-{
-#ifdef _WIN32
-	RECT desktop;
-	// Get a handle to the desktop window
-	const HWND hDesktop = GetDesktopWindow();
-	// Get the size of screen to the variable desktop
-	GetWindowRect(hDesktop, &desktop);
-	// The top left corner will have coordinates (0,0)
-	// and the bottom right corner will have coordinates
-	// (horizontal, vertical)
-	horizontal = desktop.right;
-	vertical = desktop.bottom;
-#else
-	const char* w = std::getenv("DIFFMICRO_SCREEN_WIDTH");
-	const char* h = std::getenv("DIFFMICRO_SCREEN_HEIGHT");
-	horizontal = (IND)((NULL != w && 0 < std::atoi(w)) ? std::atoi(w) : 1920);
-	vertical = (IND)((NULL != h && 0 < std::atoi(h)) ? std::atoi(h) : 1080);
-#endif
-}
-
 #endif
