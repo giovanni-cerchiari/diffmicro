@@ -138,8 +138,8 @@ static void print_check_summary(std::ostream &out)
 	if (true == useri.flg_write_power_spectra)
 	{
 		// FIFO: lags 1 .. min(delay_max, N-1); time correlation: lags 0 .. N-1
-		const INDEX lo = flg_fifo ? 1 : 0;
-		const INDEX hi = flg_fifo ? std::min(useri.dist_max, n - 1) : n - 1;
+		std::uint64_t lo, hi;
+		dmf::spectra_lag_range(flg_fifo, useri.dist_max, n, lo, hi);
 		out << "  spectra : " << useri.power_spectra_filename << "<lag>.mat, lag = " << lo << " .. " << hi << std::endl;
 	}
 	if (true == useri.flg_write_azimuthal_avg)

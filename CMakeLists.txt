@@ -26,6 +26,7 @@ project(diffmicro LANGUAGES CXX CUDA)
 
 option(DIFFMICRO_WITH_MATLAB "Plot the azimuthal averages through the MATLAB engine at the end of the run" OFF)
 option(DIFFMICRO_WITH_OPENCV_GUI "Old OpenCV configuration window and GRAPH_MODE displays (needs OpenCV highgui)" ON)
+option(DIFFMICRO_BUILD_TESTS "Tests (CTest): diffmicro_format library, command-line runs on testdata" ON)
 option(DIFFMICRO_BUILD_DEMOS "Old demo and test programs of the source tree (not needed by diffmicro)" OFF)
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
@@ -225,4 +226,37 @@ if(DIFFMICRO_BUILD_DEMOS)
   diffmicro_demo(diffmicro_timeavg_correlation_gpu ${SRC}/timeavg_correlation_gpu.cpp sdsdf_main diffmicro_display_opencv)
   add_executable(diffmicro_prova_opencv ${SRC}/display_opencv/prova_opencv.cpp)
   target_link_libraries(diffmicro_prova_opencv PRIVATE diffmicro_display_opencv diffmicro_build_flags)
+endif()
+
+# ---- tests (ctest) -----------------------------------------------------------------
+# DIFFMICRO_TESTDATA_DIR: folder with the test images and reference outputs (testdata/brownian_128, cfg_*.txt,
+# conv_after/<case>); not part of the repository. Default: ../testdata next to the source tree, if present.
+# The tests that need it are skipped without it.
+if(DIFFMICRO_BUILD_TESTS)
+  enable_testing()
+  if(NOT DEFINED DIFFMICRO_TESTDATA_DIR AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/../testdata/brownian_128)
+    set(DIFFMICRO_TESTDATA_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../testdata)
+  endif()
+  set(DIFFMICRO_TESTDATA_DIR "${DIFFMICRO_TESTDATA_DIR}" CACHE PATH "testdata folder for the tests (optional)")
+
+  # the format library alone (no CUDA / FFTW / OpenCV)
+  add_executable(test_format tests/format/test_format.cpp)
+  target_link_libraries(test_format PRIVATE diffmicro_format)
+  add_test(NAME format
+    COMMAND test_format ${CMAKE_CURRENT_BINARY_DIR}/test_work/format ${CMAKE_CURRENT_SOURCE_DIR}/tests/format/ref
+            ${DIFFMICRO_TESTDATA_DIR})
+
+  # headless runs of the program on brownian_128 (CPU paths), outputs compared with the reference outputs
+  if(DIFFMICRO_TESTDATA_DIR)
+    foreach(case tc_cpu fifo_cpu)
+      add_test(NAME cli_${case}
+        COMMAND ${CMAKE_COMMAND} -DBIN=$<TARGET_FILE:diffmicro> -DCFG=${DIFFMICRO_TESTDATA_DIR}/cfg_${case}.txt
+                -DREF=${DIFFMICRO_TESTDATA_DIR}/conv_after/${case} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/test_work/cli_${case}
+                -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli_run.cmake)
+    endforeach()
+    add_test(NAME cli_check_invalid
+      COMMAND ${CMAKE_COMMAND} -DBIN=$<TARGET_FILE:diffmicro> -DCFG=${DIFFMICRO_TESTDATA_DIR}/cfg_tc_cpu.txt
+              -DOUT=${CMAKE_CURRENT_BINARY_DIR}/test_work/cli_check_invalid -DINVALID=1
+              -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli_run.cmake)
+  endif()
 endif()

@@ -318,6 +318,9 @@ validation_result validate_config(const field_map &fields, const user_config &ba
 /*!Lags of the spectrum files of a valid configuration: FIFO 1 .. min(delay_max, N-1), time correlation 0 .. N-1
 (N = number of images).*/
 void spectra_lag_range(const validation_result &r, std::uint64_t &first_lag, std::uint64_t &last_lag);
+/*!Same from the effective values: execution mode, delay_max, number of images n_images (>= 2).*/
+void spectra_lag_range(bool execution_mode_fifo, std::uint64_t delay_max, std::uint64_t n_images,
+	std::uint64_t &first_lag, std::uint64_t &last_lag);
 
 /*!Reads, parses and validates a file in one call, with command-line style overrides. The messages of all the steps,
 in order, are in the result.*/

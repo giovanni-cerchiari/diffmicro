@@ -53,7 +53,7 @@ This functions are written for diffmicro.exe application.
 #include "prep_string.h"
 #include "diffmicro_display.h"
 #include "diffmicro_progress.h"
-#include "dmf_config.h"
+#include "format/dmf_config.h"
 
 /*!Enumerator that defines the possibile mode of execution according to different algorithms*/
 enum ui_execution_mode_enum

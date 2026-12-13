@@ -22,6 +22,12 @@
     <Filter Include="Source Files\cpp-routine">
       <UniqueIdentifier>{297a22d6-3523-4ad3-a967-5bb882cc494c}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Source Files\format">
+      <UniqueIdentifier>{0a9d9076-f5b3-4499-8e72-77cded664e88}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\format">
+      <UniqueIdentifier>{6f3c9193-2271-4fe2-b453-768dcb403bf1}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Source Files\display_opencv">
       <UniqueIdentifier>{e8b96525-27ee-4010-8182-84af90073bee}</UniqueIdentifier>
     </Filter>
@@ -95,6 +101,18 @@
     </ClCompile>
     <ClCompile Include="diffmicro.cpp">
       <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="diffmicro_config_window.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="diffmicro_display_opencv.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="format\dmf_config.cpp">
+      <Filter>Source Files\format</Filter>
+    </ClCompile>
+    <ClCompile Include="format\dmf_outputs.cpp">
+      <Filter>Source Files\format</Filter>
     </ClCompile>
     <ClCompile Include="diffmicro_display.cpp">
       <Filter>Source Files</Filter>
@@ -232,6 +250,21 @@
     </ClInclude>
     <ClInclude Include="correlation.h">
       <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="diffmicro_config_window.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="diffmicro_display_opencv.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="format\diffmicro_format.h">
+      <Filter>Header Files\format</Filter>
+    </ClInclude>
+    <ClInclude Include="format\dmf_config.h">
+      <Filter>Header Files\format</Filter>
+    </ClInclude>
+    <ClInclude Include="format\dmf_outputs.h">
+      <Filter>Header Files\format</Filter>
     </ClInclude>
     <ClInclude Include="diffmicro_display.h">
       <Filter>Header Files</Filter>

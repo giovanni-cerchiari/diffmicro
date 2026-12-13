@@ -26,8 +26,10 @@ External dependencies dlls should be placed either in the working directory of t
 
 **Build**
 A build of the program can be found in folder "bin" . The program was built with Visual Studio 2013 tools (v120) for x64 hardware (https://visualstudio.microsoft.com/vs/older-downloads/).
+CMake (below) is now the primary build. The Visual Studio project `diffmicro/diffmicro.vcxproj` lists the new source files
+(`diffmicro/format/`, the configuration window and display files) but has not been rebuilt since the split.
 
-**Build on Linux (CMake)**
+**Build with CMake (Linux; Windows untested)**
 Requirements: a CUDA toolkit (10.2 or newer, tested target up to CUDA 13), FFTW3, OpenCV (3 or 4) and CMake >= 3.18.
 On Debian/Ubuntu: `apt install cmake nvidia-cuda-toolkit libfftw3-dev libopencv-dev`.
 ```
@@ -35,9 +37,28 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
 ./build/diffmicro path/to/user.txt
 ```
-The final plot through the MATLAB engine is optional: enable it with `-DDIFFMICRO_WITH_MATLAB=ON`.
-The old OpenCV graphical interface (configuration window, `GRAPH_MODE` displays) is optional: `-DDIFFMICRO_WITH_OPENCV_GUI=OFF`
-builds a command-line-only program that does not need OpenCV highgui (servers, clusters, machines without a display).
+Targets:
+* `diffmicro_format` (static library, `diffmicro/format/`, namespace `dmf`): the configuration file `user.txt` (all fields
+  with their defaults, reading and writing that keeps comments and unknown fields, the validation with its messages)
+  and readers of the output files (`.mat`, `.vet`, time sequence, log; binary formats documented in
+  `diffmicro/format/dmf_outputs.h`). Plain C++17, it needs no CUDA, FFTW or OpenCV: programs that prepare
+  configurations or read results can link it alone.
+* `diffmicro_core` (static library): the computation (CPU and GPU paths, FFTs, azimuthal averages, image loading,
+  progress / stop / output files). It contains no `main()` and no OpenCV GUI code.
+* `diffmicro`: the command-line program (`diffmicro/diffmicro.cpp` + the libraries; with the OpenCV GUI option also
+  the old configuration window and the `GRAPH_MODE` displays).
+
+Options:
+* `-DDIFFMICRO_WITH_OPENCV_GUI=OFF` builds a command-line-only program that does not need OpenCV highgui (servers, clusters,
+  machines without a display); default ON.
+* `-DDIFFMICRO_WITH_MATLAB=ON`: final plot through the MATLAB engine (optional).
+* `-DDIFFMICRO_BUILD_DEMOS=ON`: the old development programs of the source tree (`test_Cpu_Gpu.cpp`,
+  `cpu_gpu_load_next.cpp`, the time-series / time-correlation demos, `display_opencv/prova_opencv.cpp`) as separate
+  programs; default OFF. `Test_CPUvsGPU.cpp` and `test_img_to_dev.cpp` no longer compile and are not built.
+* `-DDIFFMICRO_BUILD_TESTS=ON` (default): `ctest --test-dir build` runs the tests of the format library
+  (`tests/format/test_format.cpp`) and, if `-DDIFFMICRO_TESTDATA_DIR=<testdata>` is given (or `../testdata` exists next to
+  the sources), headless runs of the program on `brownian_128` (CPU paths) compared byte by byte with the reference outputs.
+
 In "time correlation" mode on the GPU a dedicated pipeline is used (`diffmicro/timecorr_gpu.cu`, double precision):
 time-major storage without memory reshuffling, multithreaded image decoding overlapped with the GPU work,
 batched real-to-complex FFTs, and azimuthal averages computed on the GPU without temporary files when the data fit in the GPU memory.
@@ -78,7 +99,8 @@ Command-line options (`diffmicro --help`):
 The values of `user.txt` are checked before the run: every field must have the expected form and range (whole numbers
 written with digits only, flags 0 or 1, `frequency_max` >= 1, thread numbers >= 1, existing folders, ...).
 Each problem is reported with the field name and the line; the run does not start (exit code 1).
-The rules are listed at the top of `diffmicro/diffmicro_io_load.cpp` (`validate_config`).
+The rules are listed in `diffmicro/format/dmf_config.h` (`dmf::validate_config`, the single implementation used by the
+runs, `--check` and the configuration windows).
 
 Exit codes: 0 ok, 1 invalid configuration or command line, 2 runtime error (CUDA, memory allocation, reading or
 writing files), 3 stopped by the user.

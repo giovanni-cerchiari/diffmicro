@@ -178,6 +178,10 @@
     <ClCompile Include="cpp-routine\prep_vet.cpp" />
     <ClCompile Include="cpu_gpu_load_next.cpp" />
     <ClCompile Include="diffmicro.cpp" />
+    <ClCompile Include="diffmicro_config_window.cpp" />
+    <ClCompile Include="diffmicro_display_opencv.cpp" />
+    <ClCompile Include="format\dmf_config.cpp" />
+    <ClCompile Include="format\dmf_outputs.cpp" />
     <ClCompile Include="diffmicro_display.cpp" />
     <ClCompile Include="diffmicro_io.cpp" />
     <ClCompile Include="diffmicro_io_allsetted.cpp" />
@@ -233,6 +237,11 @@
     <ClInclude Include="cpp-routine\stopwatch.h" />
     <ClInclude Include="cpp-routine\tensor.h" />
     <ClInclude Include="diffmicro_display.h" />
+    <ClInclude Include="diffmicro_config_window.h" />
+    <ClInclude Include="diffmicro_display_opencv.h" />
+    <ClInclude Include="format\diffmicro_format.h" />
+    <ClInclude Include="format\dmf_config.h" />
+    <ClInclude Include="format\dmf_outputs.h" />
     <ClInclude Include="diffmicro_io.h" />
     <ClInclude Include="diffmicro_log.h" />
     <ClInclude Include="diffmicro_progress.h" />

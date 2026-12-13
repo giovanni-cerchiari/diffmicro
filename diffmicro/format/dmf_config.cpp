@@ -832,11 +832,15 @@ validation_result validate_config(const field_map &raw, const user_config &base)
 
 void spectra_lag_range(const validation_result &r, std::uint64_t &first_lag, std::uint64_t &last_lag)
 {
-	const std::uint64_t n = (std::uint64_t)(r.image_files.size());
-	if (r.values.execution_mode_fifo)
+	spectra_lag_range(r.values.execution_mode_fifo, r.values.delay_max, (std::uint64_t)(r.image_files.size()), first_lag, last_lag);
+}
+
+void spectra_lag_range(bool execution_mode_fifo, std::uint64_t delay_max, std::uint64_t n, std::uint64_t &first_lag, std::uint64_t &last_lag)
+{
+	if (execution_mode_fifo)
 	{
 		first_lag = 1;
-		last_lag = std::min(r.values.delay_max, n - 1);
+		last_lag = std::min(delay_max, n - 1);
 	}
 	else
 	{
