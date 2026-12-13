@@ -11,6 +11,7 @@
 #endif
 
 #include <stdio.h>
+#include <cstdint>
 /*! Directory separator of the host operating system */
 #ifdef _WIN32
 #define DIFFMICRO_PATH_SEP '\\'

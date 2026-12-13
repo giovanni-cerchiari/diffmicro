@@ -68,7 +68,15 @@ control_opencv::control_opencv(int _id, std::string _name)
 }
 control_opencv::control_opencv(const control_opencv& ctrl)
 {
-	*this = ctrl;
+	// operator= is pure virtual: calling it from a base constructor is undefined (and does not link).
+	// Copy the common members; the geometry array x has a size known only by the derived class,
+	// which allocates and copies it.
+	selected = ctrl.selected;
+	enabled = ctrl.enabled;
+	id = ctrl.id;
+	type = ctrl.type;
+	name = ctrl.name;
+	x = NULL;
 }
 
 

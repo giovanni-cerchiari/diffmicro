@@ -44,7 +44,7 @@ window_display_opencv *image_window(NULL);
 double *image_l(NULL);
 double *module_fft(NULL);
 double *phase_fft(NULL);
-unsigned __int16 *tmp_display_i16(NULL);
+std::uint16_t *tmp_display_i16(NULL);
 CUFFT_COMPLEX *tmp_display_cpx(NULL);
 
 sizes s_load_image;
@@ -71,7 +71,7 @@ STORE_REAL *dev_power_spectra_gpu(NULL);
 //! this is the inverse norm of the FFT to have the operation normalized
 CUFFT_REAL one_over_fft_norm;
 //! CUDA variable necessary to calculate a FFT
-cufftHandle plan;
+static cufftHandle plan; // file-local: correlation_cpu.cpp has its own "plan" (fftw)
 cufftHandle tplan;
 
 
@@ -808,7 +808,7 @@ int image_to_dev_gpu(SIGNED_INDEX ind_fifo, STORE_REAL &mean, unsigned short *im
 			module_fft = new double[s_load_image.dim];
 			phase_fft = new double[s_load_image.dim];
 			img[0] = module_fft; img[1] = phase_fft;
-			tmp_display_i16 = new unsigned __int16[s_load_image.dim];
+			tmp_display_i16 = new std::uint16_t[s_load_image.dim];
 			tmp_display_cpx = new CUFFT_COMPLEX[s_load_image.dim];
 		}
 		if ((NULL == fft_window) && (NULL == image_window))

@@ -164,7 +164,7 @@ void window_display_opencv::show()
 {
 	unsigned int i, j, dim;
 	float norm;
-	unsigned __int8 *val;
+	std::uint8_t *val;
 
 	bool flg_colormap;
 	bool flg_overlay;
@@ -212,7 +212,7 @@ void window_display_opencv::show()
 			{
 				norm = (float)(image_display[0].data[i]) / (float)(255.);
 				val = &(image_display_color.data[i * 3]);
-				for (j = 0; j<3; ++j) val[j] = (unsigned __int8)((float)(val[j])*norm);
+				for (j = 0; j<3; ++j) val[j] = (std::uint8_t)((float)(val[j])*norm);
 			}
 		}
 		else
@@ -525,7 +525,7 @@ double window_display_opencv::maxval()
 		unsigned int i, k;
 		unsigned int ii, kk;
 		unsigned int iii, iiid;
-		unsigned __int8 *dataptr;
+		std::uint8_t *dataptr;
 		double tmp;
 
 		rows = image_display[0].rows;
@@ -554,10 +554,10 @@ double window_display_opencv::maxval()
 							//tmp = image[kk*dimx + ii];
 							if (0 <= tmp)
 							{
-								dataptr = (unsigned __int8*)(&image_display[c].data[iiid]);
+								dataptr = (std::uint8_t*)(&image_display[c].data[iiid]);
 								//tmp *= gain;
-//								if (range >= tmp)	(unsigned __int8)(image_display[c].data)[iiid] = (unsigned char)(tmp);
-//								else         					(unsigned __int8)(image_display[c].data)[iiid] = 255;
+//								if (range >= tmp)	(std::uint8_t)(image_display[c].data)[iiid] = (unsigned char)(tmp);
+//								else         					(std::uint8_t)(image_display[c].data)[iiid] = 255;
 								if (range >= tmp)	dataptr[0] = (unsigned char)(tmp);
 								else         		dataptr[0] = 255;
 							}

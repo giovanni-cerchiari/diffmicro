@@ -155,11 +155,11 @@ void initilize_display(INDEX dimx, INDEX dimy, INDEX dimfile)
 	flg_display_read = false;
 }
 
-void display_read(unsigned __int16 *img)
+void display_read(std::uint16_t *img)
 {
 	INDEX i, dim;
 	unsigned int posmin, posmax;
-	unsigned __int16 min, max;
+	std::uint16_t min, max;
 	double zero = 0.0;
 	double one = 1.0;
 	unsigned int *histptr;
@@ -168,7 +168,7 @@ void display_read(unsigned __int16 *img)
 	dim = display_read_mat_dimx * display_read_mat_dimy;
 	for (i = 0; i < dim; ++i) display_read_mat[i] = (double)(img[i]);
 
-	maxminary<unsigned int, unsigned __int16>(dim, img, max, posmax, min, posmin);
+	maxminary<unsigned int, std::uint16_t>(dim, img, max, posmax, min, posmin);
 
 	delete[] x_histo;
 	delete[] f_histo;

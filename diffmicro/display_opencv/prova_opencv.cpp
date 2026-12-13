@@ -83,11 +83,11 @@ int main(int argc, char** argv)
 	{
 		for (i = 0; i < image_read.cols; ++i)
 		{
-			r = (unsigned __int8)(image_read.data)[j * image_read.step[0] + i * image_read.step[1]];
-			g = (unsigned __int8)(image_read.data)[j * image_read.step[0] + i * image_read.step[1] + 1];
-			b = (unsigned __int8)(image_read.data)[j * image_read.step[0] + i * image_read.step[1] + 2];
-			//		(unsigned __int8)(image.data)[i] = (r + g + b) / 3.0;
-			//		(unsigned __int8)(image_display.data)[i] = (r + g + b) / 3.0;
+			r = (std::uint8_t)(image_read.data)[j * image_read.step[0] + i * image_read.step[1]];
+			g = (std::uint8_t)(image_read.data)[j * image_read.step[0] + i * image_read.step[1] + 1];
+			b = (std::uint8_t)(image_read.data)[j * image_read.step[0] + i * image_read.step[1] + 2];
+			//		(std::uint8_t)(image.data)[i] = (r + g + b) / 3.0;
+			//		(std::uint8_t)(image_display.data)[i] = (r + g + b) / 3.0;
 			imaged[j*image_read.cols+i] = (r + g + b) / 3.0;
 		}
 	}

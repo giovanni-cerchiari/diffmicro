@@ -241,12 +241,11 @@ class histogram
 	bool read_binary(FILE *fid)
 	{
 		INDEX i;
-		unsigned int ddim;
 		unsigned int *uint_dim;
 		INDEX *dim;
 		TYPE *step;
 		TYPE *start;
-		unsigned int dim,dimspace;
+		unsigned int dimspace;
 		unsigned int sizeof_type, sizeof_weight;
 		bool ret = true;
 
@@ -257,8 +256,8 @@ class histogram
 		start = new TYPE[dimspace];
 		step = new TYPE[dimspace];
 
-		fread(&ddim, sizeof(unsigned int), dimspace, fid);
-		for(i=0; i<dimspace; ++i) dim[i] = (INDEX)(ddim[i]);
+		fread(uint_dim, sizeof(unsigned int), dimspace, fid);
+		for(i=0; i<dimspace; ++i) dim[i] = (INDEX)(uint_dim[i]);
 
 		fread(&sizeof_type, sizeof(unsigned int), 1, fid);
 		fread(&sizeof_weight, sizeof(unsigned int), 1, fid);
