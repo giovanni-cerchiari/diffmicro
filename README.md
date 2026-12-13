@@ -47,6 +47,9 @@ Targets:
   progress / stop / output files). It contains no `main()` and no OpenCV GUI code.
 * `diffmicro`: the command-line program (`diffmicro/diffmicro.cpp` + the libraries; with the OpenCV GUI option also
   the old configuration window and the `GRAPH_MODE` displays).
+* `qtfigure` (static library, `qtfigure/`): Qt 6 figure library built on QCustomPlot (`third_party/qcustomplot`), the
+  successor of the OpenCV display library `display_opencv/`, with its demo `qtfigure_demo` and tests. Independent of the
+  rest of diffmicro (no CUDA, FFTW, OpenCV); see `qtfigure/README.md`.
 
 Options:
 * `-DDIFFMICRO_WITH_OPENCV_GUI=OFF` builds a command-line-only program that does not need OpenCV highgui (servers, clusters,
@@ -55,6 +58,8 @@ Options:
 * `-DDIFFMICRO_BUILD_DEMOS=ON`: the old development programs of the source tree (`test_Cpu_Gpu.cpp`,
   `cpu_gpu_load_next.cpp`, the time-series / time-correlation demos, `display_opencv/prova_opencv.cpp`) as separate
   programs; default OFF. `Test_CPUvsGPU.cpp` and `test_img_to_dev.cpp` no longer compile and are not built.
+* `-DDIFFMICRO_BUILD_QTFIGURE=ON/OFF`: the qtfigure library, `qtfigure_demo` and its tests; default ON when Qt 6
+  (Widgets, PrintSupport, Svg; conda-forge package `qt6-main`) is found. The qtfigure tests run offscreen.
 * `-DDIFFMICRO_BUILD_TESTS=ON` (default): `ctest --test-dir build` runs the tests of the format library
   (`tests/format/test_format.cpp`) and, if `-DDIFFMICRO_TESTDATA_DIR=<testdata>` is given (or `../testdata` exists next to
   the sources), headless runs of the program on `brownian_128` (CPU paths) compared byte by byte with the reference outputs.
