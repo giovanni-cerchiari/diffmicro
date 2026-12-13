@@ -283,14 +283,20 @@ bool is_image_file_name(const std::string &name)
 bool list_image_files(const std::string &folder, std::vector<std::string> &files)
 {
 	std::vector<std::string> list_dir, list_file_tmp;
+	if (false == list_directory(folder, list_dir, list_file_tmp)) return false;
+	order_image_files(folder, list_file_tmp, files, path_sep);
+	return true;
+}
+
+void order_image_files(const std::string &folder, const std::vector<std::string> &names, std::vector<std::string> &files,
+	char separator)
+{
 	std::vector<file_num> filenum;
 	std::string path = folder;
-
-	if (false == list_directory(path, list_dir, list_file_tmp)) return false;
-	if (0 < path.size() && path_sep != path[path.size() - 1]) path.push_back(path_sep);
+	if (0 < path.size() && separator != path[path.size() - 1]) path.push_back(separator);
 
 	files.clear();
-	for (const std::string &name : list_file_tmp)
+	for (const std::string &name : names)
 	{
 		if (true == is_image_file_name(name))
 		{
@@ -302,7 +308,6 @@ bool list_image_files(const std::string &folder, std::vector<std::string> &files
 	}
 	std::sort(filenum.begin(), filenum.end(), comp_filenum);
 	for (const file_num &f : filenum) files.push_back(path + f.filename);
-	return true;
 }
 
 std::string output_names::spectrum(std::uint64_t lag) const
@@ -312,6 +317,12 @@ std::string output_names::spectrum(std::uint64_t lag) const
 
 bool make_output_names(const std::string &path_images, const std::string &path_output, output_names &out)
 {
+	return make_output_names(path_images, path_output, out, path_sep);
+}
+
+bool make_output_names(const std::string &path_images, const std::string &path_output, output_names &out, char separator)
+{
+	const char path_sep = separator;
 	std::vector<std::string> path_part;
 	out = output_names();
 	out.folder = path_output;
@@ -582,6 +593,17 @@ bool apply_overrides(field_map &fields, const std::vector< std::pair<std::string
 
 validation_result validate_config(const field_map &raw, const user_config &base)
 {
+	return validate_config(raw, base, validate_options());
+}
+
+validation_result validate_config(const field_map &raw, const user_config &base, const validate_options &options)
+{
+	const bool check_files = options.check_files;
+	const char sep = check_files ? path_sep : options.separator;
+	// image files of path_images known (listed here, or given for another computer)
+	const bool files_known = check_files || (NULL != options.folder_files);
+	// a valid-image file is given (read here, or only named for another computer)
+	bool valid_given = false;
 	validation_result r;
 	user_config &v = r.values;
 	std::string why;
@@ -698,7 +720,17 @@ validation_result validate_config(const field_map &raw, const user_config &base)
 	{
 		path = f_in->text;
 		v.path_images = path;
-		if (false == list_image_files(path, r.folder_files))
+		if (false == check_files)
+		{
+			// another computer: the listing of that computer if given, else nothing to check here
+			if (NULL != options.folder_files)
+			{
+				r.folder_files = *options.folder_files;
+				if (0 == r.folder_files.size())
+					fail_at("invalid path_images (" + f_in->where + ") : no image files (.tif .tiff .png) in " + path, "path_images", f_in);
+			}
+		}
+		else if (false == list_image_files(path, r.folder_files))
 			fail_at("invalid path_images (" + f_in->where + ") : cannot read the folder " + path, "path_images", f_in);
 		else if (0 == r.folder_files.size())
 			fail_at("invalid path_images (" + f_in->where + ") : no image files (.tif .tiff .png) in " + path, "path_images", f_in);
@@ -728,7 +760,7 @@ validation_result validate_config(const field_map &raw, const user_config &base)
 	else
 	{
 		v.path_output = f_out->text;
-		if (false == list_directory(v.path_output, list_dir, list_file_tmp))
+		if (check_files && false == list_directory(v.path_output, list_dir, list_file_tmp))
 			fail_at("invalid path_output (" + f_out->where + ") : cannot read the folder " + v.path_output, "path_output", f_out);
 	}
 
@@ -742,8 +774,11 @@ validation_result validate_config(const field_map &raw, const user_config &base)
 		{
 			// one value per image file, 0 (invalid) or 1 (valid); empty lines at the end are ignored
 			v.file_valid_images = f->text;
-			std::ifstream fv(v.file_valid_images.c_str(), std::ios::in);
-			if (false == fv.good())
+			valid_given = true;
+			std::ifstream fv;
+			if (check_files) fv.open(v.file_valid_images.c_str(), std::ios::in);
+			if (false == check_files) {} // on another computer: not read here
+			else if (false == fv.good())
 				bad_value(f, "file_valid_images", "cannot read " + v.file_valid_images);
 			else
 			{
@@ -769,7 +804,7 @@ validation_result validate_config(const field_map &raw, const user_config &base)
 			}
 		}
 	}
-	if ((true == v.flg_file_valid_image) && (0 == valid.size()))
+	if ((true == v.flg_file_valid_image) && (0 == valid.size()) && (check_files || (false == valid_given)))
 		fail_at("invalid flg_file_valid_image 1 : file_valid_images is missing or unreadable", "flg_file_valid_image", field("flg_file_valid_image"));
 
 	if (false == ok) return r;
@@ -777,7 +812,7 @@ validation_result validate_config(const field_map &raw, const user_config &base)
 	//---------------------------------------------------------------------------------------
 	// CONSISTENCY BETWEEN THE FIELDS AND DERIVED VALUES (all the values have a valid form here)
 	const std::uint64_t nfiles = (std::uint64_t)(r.folder_files.size());
-	if (0 != valid.size())
+	if (valid_given)
 	{
 		// a valid-image file was given (file_valid_images). The time correlation paths use every image
 		// and cannot skip the invalid ones: run in FIFO mode, which does.
@@ -787,7 +822,8 @@ validation_result validate_config(const field_map &raw, const user_config &base)
 				"file_valid_images", field("file_valid_images"));
 			v.execution_mode_fifo = true;
 		}
-		if (nfiles != valid.size())
+		if (0 == valid.size()) valid.assign(nfiles, true); // not read (another computer): flags unknown
+		else if (files_known && (nfiles != valid.size()))
 		{
 			const std::string msg = "invalid file_valid_images : " + std::to_string(valid.size()) +
 				" values for " + std::to_string(nfiles) + " image files";
@@ -802,6 +838,21 @@ validation_result validate_config(const field_map &raw, const user_config &base)
 	}
 
 	// images interval (0 = first / last file)
+	if (false == files_known)
+	{
+		// number of files unknown (another computer): only first < last when both are given
+		const field_value *f = field("images_interval");
+		const std::string where = (NULL != f) ? (" (" + f->where + ")") : std::string("");
+		if ((0 != first) && (0 != last) && (first >= last))
+		{
+			fail_at("invalid images_interval" + where + " : first image (" + std::to_string(first) + ") must be smaller than the last one (" +
+				std::to_string(last) + ") : at least two images are needed", "images_interval", f);
+			return r;
+		}
+		v.first_image = first;
+		v.last_image = last;
+	}
+	else
 	{
 		const field_value *f = field("images_interval");
 		const std::string where = (NULL != f) ? (" (" + f->where + ")") : std::string("");
@@ -831,11 +882,17 @@ validation_result validate_config(const field_map &raw, const user_config &base)
 
 	// paths and file names
 	r.path_images = path;
-	if (path_sep != r.path_images[r.path_images.size() - 1]) r.path_images.push_back(path_sep);
-	if (false == make_output_names(path, v.path_output, r.outputs))
+	if (sep != r.path_images[r.path_images.size() - 1]) r.path_images.push_back(sep);
+	if (false == make_output_names(path, v.path_output, r.outputs, sep))
 	{
 		fail_at("invalid path_images (" + f_in->where + ") : the folder name is needed to name the output files (" + path + ")", "path_images", f_in);
 		r.outputs = output_names();
+		return r;
+	}
+	if (false == files_known)
+	{
+		// derived values need the number of images: left as given (0 = all the images)
+		r.ok = true;
 		return r;
 	}
 

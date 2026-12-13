@@ -242,6 +242,11 @@ bool is_image_file_name(const std::string &name);
 the last number in the name (image_file_number), files with the same number by name, each prefixed with folder
 (a path_sep is added if missing). Returns false if the folder cannot be read.*/
 bool list_image_files(const std::string &folder, std::vector<std::string> &files);
+/*!The same selection and order from a list of file names (no folder read: e.g. names listed on another
+computer): keeps the image file names, sorts them as list_image_files and prefixes each with folder
+(separator added if missing).*/
+void order_image_files(const std::string &folder, const std::vector<std::string> &names, std::vector<std::string> &files,
+	char separator = path_sep);
 
 /*!Number used to sort an image file name (the last digits in the name, see list_image_files).*/
 unsigned int image_file_number(const std::string &filename);
@@ -271,6 +276,8 @@ struct output_names
 /*!Output names from path_images (as written in the file) and path_output. Returns false if path_images has no
 folder name (e.g. "/"): the name of the output files cannot be built.*/
 bool make_output_names(const std::string &path_images, const std::string &path_output, output_names &out);
+/*!Same with another path separator (paths of another computer).*/
+bool make_output_names(const std::string &path_images, const std::string &path_output, output_names &out, char separator);
 
 //------------------------------------------------------------------------------------------------
 // validation
@@ -324,6 +331,23 @@ Whole numbers are written with digits only (an optional leading '+', at most INT
 Warnings: time correlation with a valid-image file (switched to FIFO); last image beyond the files (reduced);
 time correlation with number_of_averages != number of images (replaced).*/
 validation_result validate_config(const field_map &fields, const user_config &base = user_config());
+
+/*!Options of validate_config for a configuration whose paths are on another computer (remote run).*/
+struct validate_options
+{
+	/*!false: path_images, path_output and file_valid_images are checked as text only (present, not empty): no folder
+	is listed, the valid-image file is not read (its presence still switches time correlation to FIFO, with the
+	warning). Rules that need the number of image files (images_interval against the files, derived values,
+	file_valid_images count) are skipped unless folder_files is given. The program's own check on that computer
+	(diffmicro --check) remains the reference.*/
+	bool check_files = true;
+	/*!with check_files false: the image files of path_images if they are known (listed on that computer; full
+	paths in diffmicro's order, see order_image_files), else NULL*/
+	const std::vector<std::string> *folder_files = NULL;
+	/*!separator of the paths (output names, path_images with a final separator): '/' for a POSIX remote computer*/
+	char separator = path_sep;
+};
+validation_result validate_config(const field_map &fields, const user_config &base, const validate_options &options);
 
 /*!Lags of the spectrum files of a valid configuration: FIFO 1 .. min(delay_max, N-1), time correlation 0 .. N-1
 (N = number of images).*/
