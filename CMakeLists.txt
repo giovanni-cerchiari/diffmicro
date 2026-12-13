@@ -91,6 +91,7 @@ set(CORE_CXX_SOURCES
   ${SRC}/diffmicro_io_load.cpp
   ${SRC}/diffmicro_log.cpp
   ${SRC}/diffmicro_progress.cpp
+  ${SRC}/diffmicro_run.cpp
   ${SRC}/diffmicro_valid_images.cpp
   ${SRC}/power_spectra.cpp
   ${SRC}/radial_storage_lut.cpp
@@ -211,20 +212,15 @@ if(DIFFMICRO_BUILD_DEMOS)
     target_compile_definitions(${name} PRIVATE ${function_name}=main)
     target_link_libraries(${name} PRIVATE diffmicro_core diffmicro_build_flags ${ARGN})
   endfunction()
-  diffmicro_demo(diffmicro_test_cpu_gpu ${SRC}/test_Cpu_Gpu.cpp popo_main)
-  diffmicro_demo(diffmicro_cpu_gpu_load_next ${SRC}/cpu_gpu_load_next.cpp dfd_main)
   # not built, they do not compile (older than the current code, not fixed):
   #   Test_CPUvsGPU.cpp (lll_main): uses functions that no longer exist (initilize_display, close_display,
   #                                 diffmicro_user_interface::variables_to_gui, start_gui with 2 arguments)
   #   test_img_to_dev.cpp (zdf_main): passes unsigned long long to INDEX& (std::uint64_t) arguments
+  #   test_Cpu_Gpu.cpp (popo_main), cpu_gpu_load_next.cpp (dfd_main), memory_managment_timeseries_demo.cpp (ddd_main),
+  #   timeavg_correlation_gpu.cpp (sdsdf_main): written on the global state of the computation (useri, deviceProp,
+  #                                 s_*, dev_*, cuda_init()), which is now the run context dm_context
+  #                                 (diffmicro_context.h); the engine (diffmicro_engine.h) is the API for programs
   diffmicro_demo(diffmicro_timeavg_by_correlation_demo ${SRC}/timeavg_by_correlation_demo.cpp dd_main diffmicro_display_opencv)
-  set_source_files_properties(
-    ${SRC}/memory_managment_timeseries_demo.cpp
-    ${SRC}/timeavg_correlation_gpu.cpp
-    PROPERTIES LANGUAGE CUDA)
-  diffmicro_demo(diffmicro_memory_managment_timeseries_demo ${SRC}/memory_managment_timeseries_demo.cpp ddd_main diffmicro_display_opencv)
-  # #includes timecorr_demo.cu
-  diffmicro_demo(diffmicro_timeavg_correlation_gpu ${SRC}/timeavg_correlation_gpu.cpp sdsdf_main diffmicro_display_opencv)
   add_executable(diffmicro_prova_opencv ${SRC}/display_opencv/prova_opencv.cpp)
   target_link_libraries(diffmicro_prova_opencv PRIVATE diffmicro_display_opencv diffmicro_build_flags)
 endif()

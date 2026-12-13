@@ -107,7 +107,10 @@ void update_with_divrebyramp_cpu(INDEX nth, INDEX dim, FFTW_COMPLEX* in, FFTW_RE
 
 	// waiting for all threads to finish
 	for (i = 0; i < nth; ++i)
+	{
 		th[i]->join();
+		delete th[i];
+	}
 
 	delete[] th;
 }
@@ -140,7 +143,10 @@ void complex_abs2_cpu(INDEX nth, INDEX dim, FFTW_COMPLEX* in, FFTW_COMPLEX* out)
 
 	// waiting for all threads to finish
 	for (i = 0; i < nth; ++i)
+	{
 		th[i]->join();
+		delete th[i];
+	}
 
 	delete[] th;
 }
@@ -172,7 +178,10 @@ void gain_complex_cpu(INDEX nth, INDEX dim, FFTW_COMPLEX in[], FFTW_REAL gain, F
 
 	// waiting for all threads to finish
 	for (i = 0; i < nth; ++i)
+	{
 		th[i]->join();
+		delete th[i];
+	}
 
 	delete[] th;
 }

@@ -32,7 +32,7 @@ This file is part of diffmicro.
 
 /*!
 Old OpenCV configuration window (part of the diffmicro executable, built only with DIFFMICRO_WITH_OPENCV_GUI).
-It edits the values of useri (diffmicro_io.h); the configuration file is written and validated through
+It edits the values of a diffmicro_user_interface (diffmicro_io.h); the configuration file is written and validated through
 diffmicro_user_interface::load and the format library, as for the command line.
 */
 
@@ -168,12 +168,16 @@ public:
 	bool flg;
 };
 
-/*!The configuration window: controls, drawing and mouse/keyboard handling. Values are exchanged with useri.*/
+/*!The configuration window: controls, drawing and mouse/keyboard handling. Values are exchanged with *ui
+(the configuration of the command-line program, set by run_configuration_window).*/
 class diffmicro_config_window
 {
 public:
 	diffmicro_config_window();
 	~diffmicro_config_window();
+
+	/*!the values edited by the window*/
+	diffmicro_user_interface *ui = nullptr;
 
 	/*!Creates the configuration window and its controls. Called only when the GUI is requested.*/
 	void init_gui();
@@ -256,8 +260,8 @@ extern diffmicro_config_window config_window;
 
 ui_variable* select_control(ui_variable* to_be_selected, std::list<ui_variable*> lst);
 
-/*!Interactive configuration window: the user edits the values (preloaded from useri) and presses start.
-Returns once the values have been checked with useri.load(); they are then written to file_ui.*/
-void run_configuration_window(std::string file_ui);
+/*!Interactive configuration window: the user edits the values (preloaded from values) and presses start.
+Returns once the values have been checked with values.load_document(); they are then written to file_ui.*/
+void run_configuration_window(std::string file_ui, diffmicro_user_interface &values);
 
 #endif

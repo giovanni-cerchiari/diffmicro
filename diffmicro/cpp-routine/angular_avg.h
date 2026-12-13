@@ -37,23 +37,42 @@ This file is part of diffmicro.
 #include "angular_integ.h"
 
 /*!
+Integrators and work areas of the threads that compute the azimuthal averages (one per thread).
+Owned by the run (dm_context::azh); released by power_spectra_to_azhavg_free (also called by the destructor).
+*/
+struct azhavg_workspace
+{
+	struct th_arg_st
+	{
+		STORE_REAL* tmp_mat;
+		angular_integrator<MY_REAL, STORE_REAL>* ang_int;
+	};
+	INDEX dimside = 0;
+	INDEX dim = 0;
+	INDEX dimr = 0;
+	INDEX nth = 0;
+	th_arg_st *th_arg = NULL;
+	~azhavg_workspace();
+};
+
+/*!
 initialization of the azimuthal averages calculus
 - Initialization of one :	angular_integrator<REAL, STORE_REAL>
 - Initialization of the Threads arguments (WARNING! -> there must be one angular integrator and one temporary matrix for each thread)
 - nth -> number of threads
 */
-void power_spectra_to_azhavg_init(INDEX nth, INDEX _dimside, INDEX &_dimr);
+void power_spectra_to_azhavg_init(azhavg_workspace &ws, INDEX nth, INDEX _dimside, INDEX &_dimr);
 
 /*!
 memory free of the threads
 */
-void power_spectra_to_azhavg_free();
+void power_spectra_to_azhavg_free(azhavg_workspace &ws);
 
 /*!
 Returns the integrator prepared by power_spectra_to_azhavg_init (NULL before it). Its weights
 (ind(), w(), wr()) define the azimuthal average as a linear map, used to evaluate it on the GPU.
 */
-angular_integrator<MY_REAL, STORE_REAL>* power_spectra_to_azhavg_integrator();
+angular_integrator<MY_REAL, STORE_REAL>* power_spectra_to_azhavg_integrator(azhavg_workspace &ws);
 
 
 /*!
@@ -62,7 +81,7 @@ This function organize the trivial parallelization over the azimuthal averages.
 It runs N_MAX_THREADS threads over N_MAX_THREADS different power spectra and compute separately
 each azimuthal average
 */
-void power_spectra_to_azhavg(INDEX npw, STORE_REAL* pw, MY_REAL* azh_avgs);
+void power_spectra_to_azhavg(azhavg_workspace &ws, INDEX npw, STORE_REAL* pw, MY_REAL* azh_avgs);
 
 /*!
 This function organize the parallelization over the azimuthal averages.

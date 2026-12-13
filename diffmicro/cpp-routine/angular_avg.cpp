@@ -29,62 +29,56 @@ This file is part of diffmicro.
 #include "angular_avg.h"
 
 
-INDEX dimside(0);
-INDEX dim(0);
-INDEX dimr(0);
-
-INDEX angavg_nth(0);
-
-struct th_arg_st
-{
-	STORE_REAL* tmp_mat;
-	angular_integrator<MY_REAL, STORE_REAL>* ang_int;
-} ;
-
-th_arg_st *th_arg(NULL);
-
-void power_spectra_to_azhavg_init(INDEX nth, INDEX _dimside, INDEX &_dimr)
+void power_spectra_to_azhavg_init(azhavg_workspace &ws, INDEX nth, INDEX _dimside, INDEX &_dimr)
 {
 	INDEX i;
 
-	dimside = _dimside;
-	dim = dimside * dimside;
+	power_spectra_to_azhavg_free(ws);
+	ws.dimside = _dimside;
+	ws.dim = ws.dimside * ws.dimside;
 
-	angavg_nth = nth;
+	ws.nth = nth;
 
-	th_arg = new th_arg_st[angavg_nth];
+	ws.th_arg = new azhavg_workspace::th_arg_st[ws.nth];
 
-	for(i=0; i< angavg_nth; ++i)
+	for(i=0; i< ws.nth; ++i)
 		{
-			th_arg[i].tmp_mat = new STORE_REAL[dim];
-			th_arg[i].ang_int = new angular_integrator<MY_REAL, STORE_REAL>;
+			ws.th_arg[i].tmp_mat = new STORE_REAL[ws.dim];
+			ws.th_arg[i].ang_int = new angular_integrator<MY_REAL, STORE_REAL>;
 		}
 
-	th_arg[0].ang_int->init(dimside);
-	for(i=1; i< angavg_nth; ++i)	*(th_arg[i].ang_int) = *(th_arg[0].ang_int);
+	ws.th_arg[0].ang_int->init(ws.dimside);
+	for(i=1; i< ws.nth; ++i)	*(ws.th_arg[i].ang_int) = *(ws.th_arg[0].ang_int);
 
-	dimr = th_arg[0].ang_int->dimr();
-	_dimr = dimr;
+	ws.dimr = ws.th_arg[0].ang_int->dimr();
+	_dimr = ws.dimr;
 
 }
 
-angular_integrator<MY_REAL, STORE_REAL>* power_spectra_to_azhavg_integrator()
+angular_integrator<MY_REAL, STORE_REAL>* power_spectra_to_azhavg_integrator(azhavg_workspace &ws)
 {
-	if (NULL == th_arg) return NULL;
-	return th_arg[0].ang_int;
+	if (NULL == ws.th_arg) return NULL;
+	return ws.th_arg[0].ang_int;
 }
 
-void power_spectra_to_azhavg_free()
+void power_spectra_to_azhavg_free(azhavg_workspace &ws)
 {
  INDEX i;
 
-	for(i=0; i<angavg_nth; ++i)
+	if (NULL == ws.th_arg) return;
+	for(i=0; i<ws.nth; ++i)
 		{
-			delete[] th_arg[i].tmp_mat;
-			delete th_arg[i].ang_int;
+			delete[] ws.th_arg[i].tmp_mat;
+			delete ws.th_arg[i].ang_int;
 		}
-	if (NULL != th_arg)
-		delete[] th_arg;
+	delete[] ws.th_arg;
+	ws.th_arg = NULL;
+	ws.nth = 0;
+}
+
+azhavg_workspace::~azhavg_workspace()
+{
+	power_spectra_to_azhavg_free(*this);
 }
 
 void power_spectrum_to_azhavg(STORE_REAL *pw, MY_REAL *azh_avg, STORE_REAL *mat, angular_integrator<MY_REAL, STORE_REAL> *ang_int)
@@ -118,12 +112,15 @@ void power_spectrum_to_azhavg(STORE_REAL *pw, MY_REAL *azh_avg, STORE_REAL *mat,
 	}
 }
 
-void power_spectra_to_azhavg(INDEX npw, STORE_REAL* pw, MY_REAL* azh_avgs)
+void power_spectra_to_azhavg(azhavg_workspace &ws, INDEX npw, STORE_REAL* pw, MY_REAL* azh_avgs)
 {
 	// declaration
 	INDEX ind_cycle,j,jj;
+	const INDEX angavg_nth = ws.nth;
+	const INDEX dimr = ws.dimr;
+	azhavg_workspace::th_arg_st *th_arg = ws.th_arg;
 	INDEX cycle = (INDEX)(std::div((int)(npw),(int)(angavg_nth)).quot);
-	INDEX dim_b_2 = dim * 2;
+	INDEX dim_b_2 = ws.dim * 2;
 	std::thread** th;
 	th = new std::thread * [angavg_nth];
 		//----------------------------------------------------------------------
@@ -140,7 +137,7 @@ void power_spectra_to_azhavg(INDEX npw, STORE_REAL* pw, MY_REAL* azh_avgs)
 						th_arg[j].tmp_mat, th_arg[j].ang_int);
 				}
 			// wait
-			for(j=0; j< angavg_nth; ++j) th[j]->join();
+			for(j=0; j< angavg_nth; ++j) { th[j]->join(); delete th[j]; }
 		}
 
 	//----------------------------------------------------------

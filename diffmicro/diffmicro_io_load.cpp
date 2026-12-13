@@ -102,7 +102,7 @@ void diffmicro_user_interface::report_messages(const std::vector<dmf::message> &
 {
 	for (const dmf::message &m : msgs)
 	{
-		std::cerr << dmf::message_text(m) << std::endl;
+		(*msg_err) << dmf::message_text(m) << std::endl;
 		if (dmf::severity::error == m.level) load_errors.push_back(m.text);
 	}
 }
@@ -169,11 +169,11 @@ bool diffmicro_user_interface::load_document(const dmf::config_document &doc)
 
 	//---------------------------------------------------------------------------------------
 	// PRINTING TO STANDARD OUTPUT
-	std::cout << "first_image : " << this->file_list[0] << std::endl;
-	std::cout << "last_image : " << this->file_list[this->file_list.size() - 1] << std::endl;
-	std::cout << "number_of_averages : " << this->n_pw_averages << std::endl;
-	std::cout << "delay_max : " << this->dist_max << std::endl;
-	std::cout << "path output : " << this->path_power_spectra << std::endl;
+	(*msg_out) << "first_image : " << this->file_list[0] << std::endl;
+	(*msg_out) << "last_image : " << this->file_list[this->file_list.size() - 1] << std::endl;
+	(*msg_out) << "number_of_averages : " << this->n_pw_averages << std::endl;
+	(*msg_out) << "delay_max : " << this->dist_max << std::endl;
+	(*msg_out) << "path output : " << this->path_power_spectra << std::endl;
 
 	// validity only: whether to open the GUI ("start" tag, flg_start) is decided by start_gui
 	return flg_override_ok;

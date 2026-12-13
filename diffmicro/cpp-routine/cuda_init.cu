@@ -24,7 +24,6 @@ This file is part of diffmicro.
 */
 #include "cuda_init.h"
 
-cudaDeviceProp deviceProp;
 
 /*!
 Reads an integer device attribute. Used instead of cudaDeviceProp fields that were
@@ -37,7 +36,7 @@ static int cuda_device_attribute(cudaDeviceAttr attr, int device)
 	return value;
 }
 
-int cutGetMaxGflopsDeviceId() 
+int cutGetMaxGflopsDeviceId(cudaDeviceProp &deviceProp, std::ostream &out) 
 { 
 	int current_device = 0, sm_per_multiproc = 0; 
 	int max_compute_perf = 0, max_perf_device = 0; 
@@ -95,100 +94,100 @@ int cutGetMaxGflopsDeviceId()
 	++current_device; 
 	} 
 		cudaGetDeviceProperties(&deviceProp, max_perf_device); 
-		printf("\nDevice %d: \"%s\"\n", max_perf_device, deviceProp.name); 
-		printf("Compute Capability : %d.%d\n", deviceProp.major, deviceProp.minor);
+		out << "\nDevice " << max_perf_device << ": \"" << deviceProp.name << "\"\n";
+		out << "Compute Capability : " << deviceProp.major << "." << deviceProp.minor << "\n";
 
 	return max_perf_device; 
 } 
 
 
 
-void cuda_print_device_prop()
+void cuda_print_device_prop(cudaDeviceProp &deviceProp, std::ostream &out)
 {
 	int device = 0;
 	cudaGetDevice(&device);
-	std::cout <<"---------------------------------------------"<<std::endl;
-	std::cout <<"CUDA DEVICE PROPERTIES"<<std::endl<<std::endl;
+	out <<"---------------------------------------------"<<std::endl;
+	out <<"CUDA DEVICE PROPERTIES"<<std::endl<<std::endl;
 	// 	Device can map host memory with cudaHostAlloc/cudaHostGetDevicePointer.
-	std::cout <<"canMapHostMemory = "<<deviceProp.canMapHostMemory<<std::endl;
+	out <<"canMapHostMemory = "<<deviceProp.canMapHostMemory<<std::endl;
 	// Clock frequency in kilohertz.
-	std::cout <<"clockRate [KHz] = "<<cuda_device_attribute(cudaDevAttrClockRate, device)<<std::endl;
+	out <<"clockRate [KHz] = "<<cuda_device_attribute(cudaDevAttrClockRate, device)<<std::endl;
  // Compute mode (See cudaComputeMode).
-	std::cout <<"computeMode = "<<cuda_device_attribute(cudaDevAttrComputeMode, device)<<std::endl;
+	out <<"computeMode = "<<cuda_device_attribute(cudaDevAttrComputeMode, device)<<std::endl;
  // Device can concurrently copy memory and execute a kernel.
-	std::cout <<"deviceOverlap = "<<cuda_device_attribute(cudaDevAttrGpuOverlap, device)<<std::endl;
+	out <<"deviceOverlap = "<<cuda_device_attribute(cudaDevAttrGpuOverlap, device)<<std::endl;
  // Device is integrated as opposed to discrete.	
-	std::cout <<"integrated = "<<deviceProp.integrated<<std::endl;
+	out <<"integrated = "<<deviceProp.integrated<<std::endl;
  // Specified whether there is a run time limit on kernels.	
-	std::cout <<"kernelExecTimeoutEnabled = "<<cuda_device_attribute(cudaDevAttrKernelExecTimeout, device)<<std::endl;
+	out <<"kernelExecTimeoutEnabled = "<<cuda_device_attribute(cudaDevAttrKernelExecTimeout, device)<<std::endl;
  // Major compute capability.	
-	std::cout <<"major = "<<deviceProp.major<<std::endl;
+	out <<"major = "<<deviceProp.major<<std::endl;
 	// Maximum size of each dimension of a grid.
-	std::cout <<"maxGridSize [3] = ("<<*(deviceProp.maxGridSize)<<" ; "<<*(deviceProp.maxGridSize + 1)<<" ; "<<*(deviceProp.maxGridSize + 2)<<")"<<std::endl;
+	out <<"maxGridSize [3] = ("<<*(deviceProp.maxGridSize)<<" ; "<<*(deviceProp.maxGridSize + 1)<<" ; "<<*(deviceProp.maxGridSize + 2)<<")"<<std::endl;
  // Maximum size of each dimension of a block.
-	std::cout <<"maxThreadsDim [3] = ("<<*(deviceProp.maxThreadsDim)<<" ; "<<*(deviceProp.maxThreadsDim + 1)<<" ; "<<*(deviceProp.maxThreadsDim + 2)<<")"<<std::endl;
+	out <<"maxThreadsDim [3] = ("<<*(deviceProp.maxThreadsDim)<<" ; "<<*(deviceProp.maxThreadsDim + 1)<<" ; "<<*(deviceProp.maxThreadsDim + 2)<<")"<<std::endl;
  // Maximum number of threads per block.	
-	std::cout <<"maxThreadsPerBlock = "<<deviceProp.maxThreadsPerBlock<<std::endl;
+	out <<"maxThreadsPerBlock = "<<deviceProp.maxThreadsPerBlock<<std::endl;
  // Maximum pitch in bytes allowed by memory copies.	
-	std::cout <<"memPitch = "<<deviceProp.memPitch<<std::endl;
+	out <<"memPitch = "<<deviceProp.memPitch<<std::endl;
  // Minor compute capability.	
-	std::cout <<"minor = "<<deviceProp.minor<<std::endl;
+	out <<"minor = "<<deviceProp.minor<<std::endl;
  // Number of multiprocessors on device.	
-	std::cout <<"multiProcessorCount = "<<deviceProp.multiProcessorCount<<std::endl;
+	out <<"multiProcessorCount = "<<deviceProp.multiProcessorCount<<std::endl;
  // ASCII string identifying device.	
-	std::cout <<"name [256] = "<<deviceProp.name<<std::endl;
+	out <<"name [256] = "<<deviceProp.name<<std::endl;
  // 32-bit registers available per block	
-	std::cout <<"regsPerBlock = "<<deviceProp.regsPerBlock<<std::endl;
+	out <<"regsPerBlock = "<<deviceProp.regsPerBlock<<std::endl;
  // Shared memory available per block in bytes.	
-	std::cout <<"sharedMemPerBlock [bytes] = "<<deviceProp.sharedMemPerBlock<<std::endl;
+	out <<"sharedMemPerBlock [bytes] = "<<deviceProp.sharedMemPerBlock<<std::endl;
  // Alignment requirement for textures.	
-	std::cout <<"textureAlignment = "<<deviceProp.textureAlignment<<std::endl;
+	out <<"textureAlignment = "<<deviceProp.textureAlignment<<std::endl;
  // Constant memory available on device in bytes.	
-	std::cout <<"totalConstMem [bytes] = "<<deviceProp.totalConstMem<<std::endl;
+	out <<"totalConstMem [bytes] = "<<deviceProp.totalConstMem<<std::endl;
  // Global memory available on device in bytes.	
-	std::cout <<"totalGlobalMem [bytes] = "<<deviceProp.totalGlobalMem<<std::endl;
+	out <<"totalGlobalMem [bytes] = "<<deviceProp.totalGlobalMem<<std::endl;
  // Warp size in threads. 	
-	std::cout <<"warpSize = "<<deviceProp.warpSize<<std::endl;
-	std::cout <<"---------------------------------------------"<<std::endl;
+	out <<"warpSize = "<<deviceProp.warpSize<<std::endl;
+	out <<"---------------------------------------------"<<std::endl;
 }
 
-bool cuda_init(bool print)
+bool cuda_init(cudaDeviceProp &deviceProp, std::ostream &out, bool print)
 {
 	int device_id;
 	cudaError_t set_ret;
 	bool ret;
 //	cudaGetDeviceProperties(&deviceProp, 0);
-	device_id = cutGetMaxGflopsDeviceId();
+	device_id = cutGetMaxGflopsDeviceId(deviceProp, out);
 	set_ret = cudaSetDevice(device_id);
 
-	if(print == true) cuda_print_device_prop();
+	if(print == true) cuda_print_device_prop(deviceProp, out);
 
 	switch (set_ret)
 	{
 		case cudaSuccess:
-			std::cout << "gpu device correctly initialized" << std::endl;
+			out << "gpu device correctly initialized" << std::endl;
 			ret = true;
 			break;
 
 		case cudaErrorInvalidDevice:
-			std::cout << "invalid gpu device" << std::endl;
+			out << "invalid gpu device" << std::endl;
 			ret = false;
 			break;
 		
 
 		case cudaErrorDeviceAlreadyInUse:
-			std::cout << "gpu device already in use" << std::endl;
+			out << "gpu device already in use" << std::endl;
 			ret = false;
 			break;
 
 		default:
-			std::cout << "error initializing gpu device" << std::endl;
+			out << "error initializing gpu device" << std::endl;
 			ret = false;
 			break;
 	}
 	
 
-	std::cout <<"---------------------------------------------"<<std::endl;
+	out <<"---------------------------------------------"<<std::endl;
 	//printf("deviceProp.maxThreadsPerBlock = %i \r\n\r\n", deviceProp.maxThreadsPerBlock);
 
 	return ret;

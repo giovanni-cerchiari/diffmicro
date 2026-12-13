@@ -307,13 +307,15 @@ void diffmicro_config_window::init_gui()
 
 /*!Interactive configuration window: the GUI helps to create/modify the file.
 The user must press start to confirm the values (also when they come from a valid file).*/
-void run_configuration_window(std::string file_ui)
+void run_configuration_window(std::string file_ui, diffmicro_user_interface &values)
 {
 	ui_variable *var;
 	bool flg;
+	diffmicro_user_interface *ui = &values;
+	config_window.ui = &values;
 
 	// --set overrides apply to the file given on the command line only, not to the values edited in the window
-	useri.cfg_overrides.clear();
+	ui->cfg_overrides.clear();
 	config_window.init_gui();
 	config_window.variables_to_gui();
 	flg = false;
@@ -332,7 +334,7 @@ void run_configuration_window(std::string file_ui)
 		// The values are checked with load() on the document that would be written (format library), so that the
 		// user's file is written only with valid values; messages name the lines of that document.
 		const dmf::config_document doc = config_window.document(file_ui);
-		flg = useri.load_document(doc);
+		flg = ui->load_document(doc);
 		if (true == flg)
 		{
 			if (false == doc.write_file(file_ui))
@@ -351,57 +353,57 @@ void run_configuration_window(std::string file_ui)
 // conversion between the values and the OpenCV configuration window, and saving of the window values
 void diffmicro_config_window::variables_to_gui()
 {
-	set_string(PATH_IMAGES, useri.path_input);
+	set_string(PATH_IMAGES, ui->path_input);
 	/*set_string(TIME_FILENAME, file_times);*/
-	set_string(VALID_IMAGE_FILENAME, useri.file_valid_images);
-	set_int(FIRST_IMAGE, useri.first_image);
-	set_int(LAST_IMAGE, useri.last_image);
-	set_int(N_PW_AVERAGES, useri.n_pw_averages);
-	set_int(DIST_MAX, useri.dist_max);
+	set_string(VALID_IMAGE_FILENAME, ui->file_valid_images);
+	set_int(FIRST_IMAGE, ui->first_image);
+	set_int(LAST_IMAGE, ui->last_image);
+	set_int(N_PW_AVERAGES, ui->n_pw_averages);
+	set_int(DIST_MAX, ui->dist_max);
 	/*set_int(TIME_STEP, (INDEX)(time_step));*/
-	set_int(FREQUENCY_MAX, useri.frequency_max);
+	set_int(FREQUENCY_MAX, ui->frequency_max);
 
-	set_int(NUMBER_THREAD_GPU, useri.nthread_gpu);
-	set_int(NUMBER_THREAD_CPU, useri.nthread);
-	set_int(RAM_CPU, useri.RAM);
+	set_int(NUMBER_THREAD_GPU, ui->nthread_gpu);
+	set_int(NUMBER_THREAD_CPU, ui->nthread);
+	set_int(RAM_CPU, ui->RAM);
 
-	set_string(PATH_POWER_SPECTRA, useri.path_power_spectra);
-	set_bool(FLG_WRITE_POWER_SPECTRA, useri.flg_write_power_spectra);
-	set_bool(EXECUTION_MODE, useri.flg_execution_mode);
-	set_bool(HARDWARE_SELECTION, useri.flg_hardware_selection);
-	set_bool(GRAPH_MODE, useri.flg_graph_mode);
+	set_string(PATH_POWER_SPECTRA, ui->path_power_spectra);
+	set_bool(FLG_WRITE_POWER_SPECTRA, ui->flg_write_power_spectra);
+	set_bool(EXECUTION_MODE, ui->flg_execution_mode);
+	set_bool(HARDWARE_SELECTION, ui->flg_hardware_selection);
+	set_bool(GRAPH_MODE, ui->flg_graph_mode);
 
-	set_bool(FLG_WRITE_AZIMUTHAL_AVG, useri.flg_write_azimuthal_avg);
-	set_bool(FLG_START, useri.flg_start);
-	set_bool(FLG_TIME_FILENAME, useri.flg_time_file);
-	set_bool(FLG_VALID_IMAGE_FILENAME, useri.flg_valid_image_file);
+	set_bool(FLG_WRITE_AZIMUTHAL_AVG, ui->flg_write_azimuthal_avg);
+	set_bool(FLG_START, ui->flg_start);
+	set_bool(FLG_TIME_FILENAME, ui->flg_time_file);
+	set_bool(FLG_VALID_IMAGE_FILENAME, ui->flg_valid_image_file);
 }
 
 
 void diffmicro_config_window::gui_to_variables()
 {
-	useri.path_input = get_string(PATH_IMAGES);
-	useri.first_image = get_int(FIRST_IMAGE);
-	useri.last_image = get_int(LAST_IMAGE);
-	useri.n_pw_averages = get_int(N_PW_AVERAGES);
-	useri.dist_max = get_int(DIST_MAX);
+	ui->path_input = get_string(PATH_IMAGES);
+	ui->first_image = get_int(FIRST_IMAGE);
+	ui->last_image = get_int(LAST_IMAGE);
+	ui->n_pw_averages = get_int(N_PW_AVERAGES);
+	ui->dist_max = get_int(DIST_MAX);
 	/*file_times = get_string(TIME_FILENAME);*/
-	useri.flg_valid_image_file = get_bool(FLG_VALID_IMAGE_FILENAME);
-	useri.file_valid_images = get_string(VALID_IMAGE_FILENAME);
+	ui->flg_valid_image_file = get_bool(FLG_VALID_IMAGE_FILENAME);
+	ui->file_valid_images = get_string(VALID_IMAGE_FILENAME);
 	/*time_step = (MY_REAL)(get_int(TIME_STEP));*/
-	useri.frequency_max = get_int(FREQUENCY_MAX);
-	useri.path_power_spectra = get_string(PATH_POWER_SPECTRA);
-	useri.flg_write_power_spectra = get_bool(FLG_WRITE_POWER_SPECTRA);
-	useri.flg_execution_mode = get_bool(EXECUTION_MODE);
-	useri.flg_hardware_selection = get_bool(HARDWARE_SELECTION);
-	useri.flg_graph_mode= get_bool(GRAPH_MODE);
+	ui->frequency_max = get_int(FREQUENCY_MAX);
+	ui->path_power_spectra = get_string(PATH_POWER_SPECTRA);
+	ui->flg_write_power_spectra = get_bool(FLG_WRITE_POWER_SPECTRA);
+	ui->flg_execution_mode = get_bool(EXECUTION_MODE);
+	ui->flg_hardware_selection = get_bool(HARDWARE_SELECTION);
+	ui->flg_graph_mode= get_bool(GRAPH_MODE);
 
-	useri.nthread_gpu = get_int(NUMBER_THREAD_GPU);
-	useri.nthread = get_int(NUMBER_THREAD_CPU);
-	useri.RAM = get_int(RAM_CPU);
+	ui->nthread_gpu = get_int(NUMBER_THREAD_GPU);
+	ui->nthread = get_int(NUMBER_THREAD_CPU);
+	ui->RAM = get_int(RAM_CPU);
 
-	useri.flg_write_azimuthal_avg = get_bool(FLG_WRITE_AZIMUTHAL_AVG);
-	useri.flg_start = get_bool(FLG_START);
+	ui->flg_write_azimuthal_avg = get_bool(FLG_WRITE_AZIMUTHAL_AVG);
+	ui->flg_start = get_bool(FLG_START);
 }
 
 
@@ -436,7 +438,7 @@ dmf::config_document diffmicro_config_window::document(const std::string &filena
 	var = get_variable(PATH_POWER_SPECTRA); var->control->get_value(&value);
 	doc.set("path_output", value);
 	// no GUI control for this option: the value read by load() (default true) is written back
-	doc.set("flg_write_images_average", flag(useri.flg_write_images_avg));
+	doc.set("flg_write_images_average", flag(ui->flg_write_images_avg));
 	var = get_variable(FLG_WRITE_POWER_SPECTRA); var->control->get_value(&flg);
 	doc.set("flg_write_power_spectra", flag(flg));
 	var = get_variable(FLG_WRITE_AZIMUTHAL_AVG); var->control->get_value(&flg);

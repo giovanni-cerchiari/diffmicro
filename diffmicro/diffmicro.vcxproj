@@ -197,6 +197,7 @@
     <ClCompile Include="diffmicro_io_load.cpp" />
     <ClCompile Include="diffmicro_log.cpp" />
     <ClCompile Include="diffmicro_progress.cpp" />
+    <ClCompile Include="diffmicro_run.cpp" />
     <ClCompile Include="diffmicro_ui.cpp" />
     <ClCompile Include="diffmicro_valid_images.cpp" />
     <ClCompile Include="display_opencv\analysis_opencv.cpp" />
@@ -254,6 +255,8 @@
     <ClInclude Include="diffmicro_io.h" />
     <ClInclude Include="diffmicro_log.h" />
     <ClInclude Include="diffmicro_progress.h" />
+    <ClInclude Include="diffmicro_run.h" />
+    <ClInclude Include="diffmicro_context.h" />
     <ClInclude Include="diffmicro_ui.h" />
     <ClInclude Include="display_opencv\analysis_opencv.h" />
     <ClInclude Include="display_opencv\button_opencv.h" />

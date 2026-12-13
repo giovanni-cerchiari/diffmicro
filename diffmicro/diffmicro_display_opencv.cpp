@@ -191,8 +191,6 @@ static void initilize_display(INDEX dimx, INDEX dimy, INDEX dimfile)
 
 	figure.push_back(active_figure);
 
-	//AHAHAHAHAHAHAHAHAHAHAH
-	flg_display_read = false;
 }
 
 void display_read(std::uint16_t *img)
@@ -256,7 +254,7 @@ void display_read(std::uint16_t *img)
 	
 }
 
-void display_power_spectrum_r(INDEX dist, STORE_REAL *pw)
+void display_power_spectrum_r(INDEX dist, STORE_REAL *pw, INDEX dim_radial_lut, unsigned int *ram_radial_lut)
 {
 	INDEX i, dim;
 	std::stringstream sstr;
@@ -465,7 +463,7 @@ static const diffmicro_display_backend s_opencv_backend =
 	dmcv::display_update_azhavg
 };
 
-void diffmicro_display_install_opencv()
+const diffmicro_display_backend *diffmicro_display_opencv_backend()
 {
-	diffmicro_display_set_backend(&s_opencv_backend);
+	return &s_opencv_backend;
 }

@@ -43,16 +43,12 @@ This functions and classes are written for diffmicro.exe application.
 #include "diffmicro_progress.h"
 #include "cuda_check.h"
 #include <atomic>
+#include <memory>
 #ifdef DIFFMICRO_WITH_MATLAB
 #include <engine.h>
 #endif
 
-// progress counters (see diffmicro_progress.h). FIFO: correlation = steps of the calc_diagonal loops,
-// azimuthal = spectra unloaded. Time correlation (CPU, legacy GPU): load = images read per group,
-// correlation = groups of wavevectors analysed, azimuthal = lags unloaded.
-static std::atomic<std::uint64_t> s_prog_corr(0), s_prog_corr_total(0);
-static std::uint64_t s_prog_load = 0, s_prog_load_total = 0, s_prog_azh = 0, s_prog_azh_total = 0;
-std::uint64_t write_stage_done = 0, write_stage_total = 0;
+// The state of the run (sizes, buffers, timers, progress counters, ...) is in dm_context (diffmicro_context.h).
 
 fifo_min::fifo_min()
 {
@@ -119,7 +115,7 @@ void fifo_min::reset(INDEX _dist_bias)
 	dist_bias = _dist_bias;
 }
 
-INDEX fifo_min::load_next(INDEX ind_sot, std::vector<bool> &flg_valid_image, STORE_REAL image_mean[])
+INDEX fifo_min::load_next(dm_context &ctx, INDEX ind_sot, std::vector<bool> &flg_valid_image, STORE_REAL image_mean[])
 {
 	INDEX i, dimx, dimy;
 	INDEX ret;
@@ -137,13 +133,13 @@ INDEX fifo_min::load_next(INDEX ind_sot, std::vector<bool> &flg_valid_image, STO
 	if (true == flg_valid_image[ind_file])
 	{
 		// load image into FIFO
-		time_reading_from_disk.start();
-		if (false == load_image(useri.file_list[ind_file], dimy, dimx, true, m_im, flg_display_read))
-			run_fail("cannot read the image " + useri.file_list[ind_file]);
-		time_reading_from_disk.stop();
-		if (1 == image_to_dev(ind_fifo, image_mean[ind_file], m_im, false))
+		ctx.time_reading_from_disk.start();
+		if (false == load_image(ctx.image_ref, ctx.err(), ctx.ui.file_list[ind_file], dimy, dimx, true, m_im))
+			run_fail("cannot read the image " + ctx.ui.file_list[ind_file]);
+		ctx.time_reading_from_disk.stop();
+		if (1 == ctx.hw.image_to_dev(ctx, ind_fifo, image_mean[ind_file], m_im, false))
 		{
-			std::cerr << "warning an image (index = " << ind_file << " appears to be null" << std::endl
+			ctx.err() << "warning an image (index = " << ind_file << " appears to be null" << std::endl
 				<< "\t=> average has been put equal to one to avoid bad divisions" << std::endl;
 		}
 	}
@@ -155,13 +151,13 @@ INDEX fifo_min::load_next(INDEX ind_sot, std::vector<bool> &flg_valid_image, STO
 	if (true == flg_valid_image[ind_sot])
 	{
 		// load image to be subtracted to all images store into the FIFO
-		time_reading_from_disk.start();
-		if (false == load_image(useri.file_list[ind_sot], dimy, dimx, true, m_im, flg_display_read))
-			run_fail("cannot read the image " + useri.file_list[ind_sot]);
-		time_reading_from_disk.stop();
-		if (1 == image_to_dev(-1, image_mean[ind_sot], m_im, false))
+		ctx.time_reading_from_disk.start();
+		if (false == load_image(ctx.image_ref, ctx.err(), ctx.ui.file_list[ind_sot], dimy, dimx, true, m_im))
+			run_fail("cannot read the image " + ctx.ui.file_list[ind_sot]);
+		ctx.time_reading_from_disk.stop();
+		if (1 == ctx.hw.image_to_dev(ctx, -1, image_mean[ind_sot], m_im, false))
 		{
-			std::cerr << "warning an image (index = " << ind_sot << " appears to be null" << std::endl
+			ctx.err() << "warning an image (index = " << ind_sot << " appears to be null" << std::endl
 				<< "\t=> average has been put equal to one to avoid bad divisions" << std::endl;
 		}
 	}
@@ -182,7 +178,7 @@ INDEX fifo_min::load_next(INDEX ind_sot, std::vector<bool> &flg_valid_image, STO
 /*!
 This function calculates a group of average of power spectra. See bool calc_power_spectra(INDEX dimy, INDEX dimx) for further details
 */
-void calc_diagonal(INDEX starting_index, unsigned int power_spectra_avg_counter[], fifo_min &fifo, INDEX nimages, STORE_REAL image_mean[], bool flg_debug)
+void calc_diagonal(dm_context &ctx, INDEX starting_index, unsigned int power_spectra_avg_counter[], fifo_min &fifo, INDEX nimages, STORE_REAL image_mean[], bool flg_debug)
 {
 	
 	int flg_continue_averages = 1;
@@ -192,54 +188,54 @@ void calc_diagonal(INDEX starting_index, unsigned int power_spectra_avg_counter[
 	INDEX i = starting_index;
 	while ((i<nimages) && (1 == flg_continue_averages))
 	{
-		fifo.load_next(i, useri.flg_valid_image, image_mean);
-		if (true == useri.flg_valid_image[i])
+		fifo.load_next(ctx, i, ctx.ui.flg_valid_image, image_mean);
+		if (true == ctx.ui.flg_valid_image[i])
 		{
-			time_differences.start();
-			flg_continue_averages = diff_autocorr(useri.file_list.size(),fifo.current_size, power_spectra_avg_counter, i, fifo.file_index, fifo.dist_map, useri.flg_valid_image, useri.n_pw_averages);
-			time_differences.stop();
-			n_computed_diff += fifo.current_size;
+			ctx.time_differences.start();
+			flg_continue_averages = diff_autocorr(ctx, ctx.ui.file_list.size(),fifo.current_size, power_spectra_avg_counter, i, fifo.file_index, fifo.dist_map, ctx.ui.flg_valid_image, ctx.ui.n_pw_averages);
+			ctx.time_differences.stop();
+			ctx.n_computed_diff += fifo.current_size;
 		}
 
 		++i;
 		// progress and stop request only (no effect on the computation)
-		progress_update("correlation", ++s_prog_corr, s_prog_corr_total);
-		run_checkpoint();
+		progress_update(ctx.rc, "correlation", ++ctx.prog_corr, ctx.prog_corr_total);
+		run_checkpoint(ctx.rc);
 	}
 	// the steps skipped when all the averages of this group are complete count as done
-	s_prog_corr += (std::uint64_t)(nimages - i);
-	progress_update("correlation", s_prog_corr, s_prog_corr_total);
+	ctx.prog_corr += (std::uint64_t)(nimages - i);
+	progress_update(ctx.rc, "correlation", ctx.prog_corr, ctx.prog_corr_total);
 }
 
 /*!
 This function unload th averaged power spectra from the video card and start the parallel
 evaluation of the azimuthal average with the CPU.
 */
-void pw_save_and_azth_avg(unsigned int *ram_radial_lut, INDEX starting_index,
+void pw_save_and_azth_avg(dm_context &ctx, unsigned int *radial_lut, INDEX starting_index,
 	                         INDEX npw, INDEX dimr, MY_REAL azh_avgs[], STORE_REAL ram_power_spectra[] )
 {
-	if(true == useri.flg_write_azimuthal_avg)
+	if(true == ctx.ui.flg_write_azimuthal_avg)
 		{
-			power_spectra_from_dev(npw, ram_radial_lut, ram_power_spectra, starting_index, false);
+			power_spectra_from_dev(ctx, npw, ctx.ram_radial_lut, ram_power_spectra, starting_index, false);
 
 			// writing power spectra to file
-			if(true == useri.flg_write_power_spectra)
+			if(true == ctx.ui.flg_write_power_spectra)
 				{
-					time_writing_on_disk.start();
-					write_power_spectra(starting_index, npw, s_load_image.dimy/2, s_load_image.dimx, ram_power_spectra);
-					time_writing_on_disk.stop();
+					ctx.time_writing_on_disk.start();
+					write_power_spectra(ctx, starting_index, npw, ctx.s_load_image.dimy/2, ctx.s_load_image.dimx, ram_power_spectra);
+					ctx.time_writing_on_disk.stop();
 				}
 
-			power_spectra_to_azhavg(npw, ram_power_spectra, &(azh_avgs[starting_index * dimr]));
+			power_spectra_to_azhavg(ctx.azh, npw, ram_power_spectra, &(azh_avgs[starting_index * dimr]));
 
 			//--------------------------------------------------------------------
 			// Hi,yes, always me, welcome Mojtaba!
-			if (useri.flg_graph_mode)
+			if (ctx.ui.flg_graph_mode)
 			{
 				for (int kk = 0; kk < npw; ++kk)
 				{
-					display_update_azhavg(dimr, &(azh_avgs[(kk + starting_index) * dimr]));
-					display_wait(10);
+					display_update_azhavg(ctx, dimr, &(azh_avgs[(kk + starting_index) * dimr]));
+					display_wait(ctx, 10);
 				}
 			}
 			//-------------------------------------------------------------------
@@ -247,23 +243,23 @@ void pw_save_and_azth_avg(unsigned int *ram_radial_lut, INDEX starting_index,
 	else
 		{
 			// loading power spectra to ram and eventually write them to file
-			power_spectra_from_dev(npw, ram_radial_lut ,ram_power_spectra, starting_index, false);
-			if(true == useri.flg_write_power_spectra)
+			power_spectra_from_dev(ctx, npw, ctx.ram_radial_lut ,ram_power_spectra, starting_index, false);
+			if(true == ctx.ui.flg_write_power_spectra)
 				{
-					time_writing_on_disk.start();
-					write_power_spectra(starting_index, npw, s_load_image.dimy / 2, s_load_image.dimx, ram_power_spectra);
-					time_writing_on_disk.stop();
+					ctx.time_writing_on_disk.start();
+					write_power_spectra(ctx, starting_index, npw, ctx.s_load_image.dimy / 2, ctx.s_load_image.dimx, ram_power_spectra);
+					ctx.time_writing_on_disk.stop();
 				}
 		}
 }
 
 
-int diff_autocorr(INDEX dim_file_list, INDEX dim_fifo, unsigned int* counter_avg, INDEX ind_sot, INDEX* file_index, INDEX* dist_map, std::vector<bool>& flg_valid_image_fifo, INDEX n_max_avg)
+int diff_autocorr(dm_context &ctx, INDEX dim_file_list, INDEX dim_fifo, unsigned int* counter_avg, INDEX ind_sot, INDEX* file_index, INDEX* dist_map, std::vector<bool>& flg_valid_image_fifo, INDEX n_max_avg)
 {
 	INDEX j, ind_dist;
 	CUFFT_REAL coef1, coef2;
 	int ret = 0;
-	unsigned char* exe_map_row = &(execution_map[ind_sot * dim_file_list]);
+	unsigned char* exe_map_row = &(ctx.execution_map[ind_sot * dim_file_list]);
 
 	for (j = 0; j < dim_fifo; ++j)
 	{
@@ -280,7 +276,7 @@ int diff_autocorr(INDEX dim_file_list, INDEX dim_fifo, unsigned int* counter_avg
 			coef2 = (CUFFT_REAL)(1. / (CUFFT_REAL)(counter_avg[ind_dist]));
 			coef1 *= coef2;
 
-			diff_power_spectrum_to_avg(coef1, coef2, j, ind_dist);
+			ctx.hw.diff_power_spectrum_to_avg(ctx, coef1, coef2, j, ind_dist);
 
 			exe_map_row[file_index[j]] += (unsigned char)(1);
 
@@ -292,24 +288,27 @@ int diff_autocorr(INDEX dim_file_list, INDEX dim_fifo, unsigned int* counter_avg
 	return ret;
 }
 
-bool calc_power_spectra(INDEX dimy, INDEX dimx)
+bool calc_power_spectra(dm_context &ctx, INDEX dimy, INDEX dimx)
 {
 		//------------------------------------------------------------------
 	// declaration
 
 	// allocation
 	INDEX j, jj;
-	INDEX nimages = (INDEX)(useri.file_list.size());
+	INDEX nimages = (INDEX)(ctx.ui.file_list.size());
 	
 	int percentexe = 0;
 	bool flg_continue = true;
+	// work areas of this function: released also when the run ends early (exception run_end)
 	STORE_REAL *ram_power_spectra(NULL);
-	STORE_REAL *image_mean = new STORE_REAL[nimages];
-	memset(image_mean, 0, nimages * sizeof(STORE_REAL));
+	std::unique_ptr<STORE_REAL[]> ram_power_spectra_mem;
+	std::vector<STORE_REAL> image_mean_mem(nimages, (STORE_REAL)(0));
+	STORE_REAL *image_mean = image_mean_mem.data();
+	std::vector<unsigned int> power_spectra_avg_counter_mem;
 	unsigned int* power_spectra_avg_counter(NULL);
+	std::vector<MY_REAL> azh_avgs_mem;
 	INDEX useri_dist_max;
 
-//	unsigned int *ram_radial_lut;
 
 	// thread init
 	INDEX dimr;
@@ -319,16 +318,16 @@ bool calc_power_spectra(INDEX dimy, INDEX dimx)
 
 	//--------------------------------------------------------------------
 	// radial look up table (lut) preparation
-	radial_lut_dimr_from_max_freq(dimy/2, dimx, (float)(useri.frequency_max), dim_radial_lut);
-	ram_radial_lut = new unsigned int[dim_radial_lut];
-	radial_lut_length = dim_radial_lut;
-	radial_storage_lut(dimy/2, dimx, dim_radial_lut, ram_radial_lut);
+	radial_lut_dimr_from_max_freq(dimy/2, dimx, (float)(ctx.ui.frequency_max), ctx.dim_radial_lut);
+	ctx.ram_radial_lut = new unsigned int[ctx.dim_radial_lut];
+	ctx.radial_lut_length = ctx.dim_radial_lut;
+	radial_storage_lut(dimy/2, dimx, ctx.dim_radial_lut, ctx.ram_radial_lut);
 
 	//--------------------------------------------------------------------
-	if (useri.flg_graph_mode)
+	if (ctx.ui.flg_graph_mode)
 	{
-		display_radial_lut(dimy, dimx, dim_radial_lut, ram_radial_lut);
-		display_wait(10);
+		display_radial_lut(ctx, dimy, dimx, ctx.dim_radial_lut, ctx.ram_radial_lut);
+		display_wait(ctx, 10);
 	}
 	//--------------------------------------------------------------------
 
@@ -340,15 +339,15 @@ bool calc_power_spectra(INDEX dimy, INDEX dimx)
 	cudaError_t err = cudaGetLastError();
 	if (err != cudaSuccess)
 	{
-		if (HARDWARE_GPU == useri.hardware) DM_CUDA(err);
-		printf("Error: %s\n", cudaGetErrorString(err));
+		if (HARDWARE_GPU == ctx.ui.hardware) DM_CUDA(err);
+		ctx.out() << "Error: " << cudaGetErrorString(err) << std::endl;
 	}
 
 	// time correlation on GPU: dedicated pipeline (timecorr_gpu.cu) with its own memory management
-	const bool flg_tc_gpu_pipeline = (DIFFMICRO_MODE_TIMECORRELATION == useri.execution_mode) &&
-		(HARDWARE_GPU == useri.hardware) && timecorr_gpu_pipeline_enabled();
+	const bool flg_tc_gpu_pipeline = (DIFFMICRO_MODE_TIMECORRELATION == ctx.ui.execution_mode) &&
+		(HARDWARE_GPU == ctx.ui.hardware) && timecorr_gpu_pipeline_enabled();
 	if((false == flg_tc_gpu_pipeline) &&
-		 (0 != diffmicro_allocation(useri.execution_mode, nimages, dimy, dimx, dim_radial_lut, ram_radial_lut)))
+		 (0 != ctx.hw.diffmicro_allocation(ctx, ctx.ui.execution_mode, nimages, dimy, dimx, ctx.dim_radial_lut, ctx.ram_radial_lut)))
 		{
 			run_exit(DIFFMICRO_EXIT_RUNTIME, "error in allocating device memory");
 		}
@@ -356,66 +355,68 @@ bool calc_power_spectra(INDEX dimy, INDEX dimx)
 	err = cudaGetLastError();
 	if (err != cudaSuccess)
 	{
-		if (HARDWARE_GPU == useri.hardware) DM_CUDA(err);
-		printf("Error: %s\n", cudaGetErrorString(err));
+		if (HARDWARE_GPU == ctx.ui.hardware) DM_CUDA(err);
+		ctx.out() << "Error: " << cudaGetErrorString(err) << std::endl;
 	}
 
 	//----------------------------------------------------------------
 	// Azimuthal averages initialization
-	if((dimx == dimy) && (true == useri.flg_write_azimuthal_avg))
+	if((dimx == dimy) && (true == ctx.ui.flg_write_azimuthal_avg))
 		{
-			power_spectra_to_azhavg_init(useri.nthread, dimx/2, dimr);
-			azh_avgs = new MY_REAL[dimr * nimages];
-
-			//first distance is never calculated and, so, assigned to zero
-			memset(azh_avgs, 0, sizeof(STORE_REAL) * dimr);
+			power_spectra_to_azhavg_init(ctx.azh, ctx.ui.nthread, dimx/2, dimr);
+			// (zero-initialized: the first distance is never calculated and so stays zero)
+			azh_avgs_mem.assign(dimr * nimages, (MY_REAL)(0));
+			azh_avgs = azh_avgs_mem.data();
 		}
 	else
 		{
-			useri.flg_write_azimuthal_avg = false;
+			ctx.ui.flg_write_azimuthal_avg = false;
 		}
 
 	//-------------------------------------------------------------------
 	// printing execution main parameters
-	std::cout <<"number of images : "<<nimages<<std::endl;
-	std::cout <<"image size : "<<dimx<<" x "<<dimy<<std::endl;
+	ctx.out() <<"number of images : "<<nimages<<std::endl;
+	ctx.out() <<"image size : "<<dimx<<" x "<<dimy<<std::endl;
 	if (false == flg_tc_gpu_pipeline)
-		std::cout <<"number of storable FFTs : "<<s_fft_images.numerosity<<std::endl<<std::endl;
+		ctx.out() <<"number of storable FFTs : "<<ctx.s_fft_images.numerosity<<std::endl<<std::endl;
 
 	// outputs are written under temporary names and renamed at the end of a successful run (diffmicro_progress.h)
-	run_checkpoint();
-	std::cout <<"calculating power spectra ..."<<std::endl;
+	run_checkpoint(ctx.rc);
+	ctx.out() <<"calculating power spectra ..."<<std::endl;
 	//---------------------------------------------------------------------
 	// this we need later to show the azimuthal averages
-	if (useri.flg_graph_mode)
-		display_open_azhavg(dimr);
-	switch (useri.execution_mode)
+	if (ctx.ui.flg_graph_mode)
+		display_open_azhavg(ctx, dimr);
+	switch (ctx.ui.execution_mode)
 	{
 	case DIFFMICRO_MODE_FIFO:
 		//-------------------------------------------------------------------
 		// group averages initialization
-		power_spectra_avg_counter = new unsigned int[useri.file_list.size()];
-		ram_power_spectra = new STORE_REAL[s_power_spectra.numerosity * dimx * dimy / 2];
-		memset(power_spectra_avg_counter, 0, useri.file_list.size() * sizeof(unsigned int));
-		calc_power_spectra_fifo(nimages, useri_dist_max, image_mean, dimr,
+		power_spectra_avg_counter_mem.assign(ctx.ui.file_list.size(), 0u);
+		power_spectra_avg_counter = power_spectra_avg_counter_mem.data();
+		ram_power_spectra_mem.reset(new STORE_REAL[ctx.s_power_spectra.numerosity * dimx * dimy / 2]);
+		ram_power_spectra = ram_power_spectra_mem.get();
+		calc_power_spectra_fifo(ctx, nimages, useri_dist_max, image_mean, dimr,
 			                      power_spectra_avg_counter, ram_power_spectra, azh_avgs);
-		if (useri.flg_graph_mode)
-			display_average_counter(useri.file_list.size(), power_spectra_avg_counter);
+		if (ctx.ui.flg_graph_mode)
+			display_average_counter(ctx, ctx.ui.file_list.size(), power_spectra_avg_counter);
 
 		break;
 	case DIFFMICRO_MODE_TIMECORRELATION:
-		power_spectra_avg_counter = new unsigned int[useri.file_list.size()];
+		power_spectra_avg_counter_mem.assign(ctx.ui.file_list.size(), 0u);
+		power_spectra_avg_counter = power_spectra_avg_counter_mem.data();
 		if (true == flg_tc_gpu_pipeline)
 		{
-			if (false == calc_power_spectra_timecorr_gpu(dimy, dimx, nimages, image_mean, dimr, azh_avgs))
+			if (false == calc_power_spectra_timecorr_gpu(ctx, dimy, dimx, nimages, image_mean, dimr, azh_avgs))
 			{
 				run_exit(DIFFMICRO_EXIT_RUNTIME, "error in the time correlation GPU pipeline (see the messages above)");
 			}
 		}
 		else
 		{
-			ram_power_spectra = new STORE_REAL[s_power_spectra.numerosity * dimx * dimy / 2];
-			calc_power_spectra_autocorr(dimy, dimx, nimages, image_mean, dimr, power_spectra_avg_counter,
+			ram_power_spectra_mem.reset(new STORE_REAL[ctx.s_power_spectra.numerosity * dimx * dimy / 2]);
+			ram_power_spectra = ram_power_spectra_mem.get();
+			calc_power_spectra_autocorr(ctx, dimy, dimx, nimages, image_mean, dimr, power_spectra_avg_counter,
 				ram_power_spectra, azh_avgs);
 		}
 		for (INDEX i = 0; i < nimages; i++) 
@@ -429,74 +430,66 @@ bool calc_power_spectra(INDEX dimy, INDEX dimx)
 	default:
 		break;
 	}
-	if (useri.flg_graph_mode)
+	if (ctx.ui.flg_graph_mode)
 	{
-		display_image_mean(useri.file_list.size(), image_mean);
-		display_wait(100);
+		display_image_mean(ctx, ctx.ui.file_list.size(), image_mean);
+		display_wait(ctx, 100);
 	}
 
-	std::cout << "... power spectra calculated" << std::endl;
+	ctx.out() << "... power spectra calculated" << std::endl;
 
 	//--------------------------------------------------------------------------
 	// write to file section (the log, last file of the write stage, is written by main).
 	// The files get their final names, and @result lines, in outputs_commit at the end of main.
-	run_checkpoint();
-	write_stage_done = 0;
-	write_stage_total = (useri.flg_write_images_avg ? 1 : 0) + (useri.flg_write_azimuthal_avg ? 1 : 0) + 2;
-	progress_update("write", write_stage_done, write_stage_total);
-	time_writing_on_disk.start();
-	if(true == useri.flg_write_images_avg)
+	run_checkpoint(ctx.rc);
+	ctx.write_stage_done = 0;
+	ctx.write_stage_total = (ctx.ui.flg_write_images_avg ? 1 : 0) + (ctx.ui.flg_write_azimuthal_avg ? 1 : 0) + 2;
+	progress_update(ctx.rc, "write", ctx.write_stage_done, ctx.write_stage_total);
+	ctx.time_writing_on_disk.start();
+	if(true == ctx.ui.flg_write_images_avg)
 		{
-			if (false == write_vet_to_file("means", useri.images_avg_filename, nimages, image_mean))
-				run_fail("cannot write " + output_temp_name(useri.images_avg_filename));
-			progress_update("write", ++write_stage_done, write_stage_total);
+			if (false == write_vet_to_file(ctx.rc, "means", ctx.ui.images_avg_filename, nimages, image_mean))
+				run_fail("cannot write " + output_temp_name(ctx.ui.images_avg_filename));
+			progress_update(ctx.rc, "write", ++ctx.write_stage_done, ctx.write_stage_total);
 		}
 
-	if(true == useri.flg_write_azimuthal_avg)
+	if(true == ctx.ui.flg_write_azimuthal_avg)
 		{
-			if (false == write_mat_to_file("azimuthal", useri.azimuthal_avg_filename, nimages, dimr, azh_avgs))
-				run_fail("cannot write " + output_temp_name(useri.azimuthal_avg_filename));
-			progress_update("write", ++write_stage_done, write_stage_total);
+			if (false == write_mat_to_file(ctx.rc, "azimuthal", ctx.ui.azimuthal_avg_filename, nimages, dimr, azh_avgs))
+				run_fail("cannot write " + output_temp_name(ctx.ui.azimuthal_avg_filename));
+			progress_update(ctx.rc, "write", ++ctx.write_stage_done, ctx.write_stage_total);
 		}
-	time_writing_on_disk.stop();
+	ctx.time_writing_on_disk.stop();
 
-	if (false == useri.write_time_sequence_to_file())
-		run_fail("cannot write " + output_temp_name(useri.time_sequence_filename));
-	progress_update("write", ++write_stage_done, write_stage_total);
+	if (false == ctx.ui.write_time_sequence_to_file(ctx.rc))
+		run_fail("cannot write " + output_temp_name(ctx.ui.time_sequence_filename));
+	progress_update(ctx.rc, "write", ++ctx.write_stage_done, ctx.write_stage_total);
 
  //--------------------------------------------------------------------------
 	// memory free operations
-	diffmicro_deallocation();
-	power_spectra_to_azhavg_free();
-	if(NULL != power_spectra_avg_counter)
-		delete[] power_spectra_avg_counter;
-	if (NULL != ram_power_spectra)
-		delete[] ram_power_spectra;
-	delete[] image_mean;
-	delete[] ram_radial_lut;
-	if(true == useri.flg_write_azimuthal_avg)
-		{
-			delete[] azh_avgs;
-		}
+	ctx.hw.diffmicro_deallocation(ctx);
+	power_spectra_to_azhavg_free(ctx.azh);
+	delete[] ctx.ram_radial_lut;
+	ctx.ram_radial_lut = NULL;
 
 	return true;
 }
 
-void plot_dynamics(INDEX dimx){
+void plot_dynamics(dm_context &ctx, INDEX dimx){
 #ifndef DIFFMICRO_WITH_MATLAB
 	// plotting is delegated to the MATLAB engine, which is an optional dependency
-	std::cout << "MATLAB support not compiled in: azimuthal averages written to " << useri.azimuthal_avg_filename << std::endl;
+	ctx.out() << "MATLAB support not compiled in: azimuthal averages written to " << ctx.ui.azimuthal_avg_filename << std::endl;
 	return;
 #else
 	Engine* m_Engine = engOpen(NULL);
 	if (NULL == m_Engine)
 	{
-		std::cerr << "MATLAB engine could not be started: plot skipped" << std::endl;
+		ctx.err() << "MATLAB engine could not be started: plot skipped" << std::endl;
 		return;
 	}
 	int d = (int)dimx;
-	int fr = (int)useri.frequency_max;
-	std::string pp = useri.azimuthal_avg_filename;
+	int fr = (int)ctx.ui.frequency_max;
+	std::string pp = ctx.ui.azimuthal_avg_filename;
 
 	//mxArray* path_ = mxCreateDoubleMatrix(100, 1, mxSTRING);
 	mxArray* dimx_crop = mxCreateDoubleMatrix(1, 1, mxREAL);
@@ -515,7 +508,7 @@ void plot_dynamics(INDEX dimx){
 	engPutVariable(m_Engine, "frequency_max", fr_max);
 
 	// the file still has its temporary name here (renamed by outputs_commit at the end of main)
-	path_dinamics = mxCreateString(output_temp_name(useri.azimuthal_avg_filename).c_str());
+	path_dinamics = mxCreateString(output_temp_name(ctx.ui.azimuthal_avg_filename).c_str());
 	engPutVariable(m_Engine, "p_dinamics", path_dinamics);
 
 	engEvalString(m_Engine, "fid = fopen(p_dinamics, 'rb');");
@@ -535,7 +528,7 @@ void plot_dynamics(INDEX dimx){
 #endif
 }
 
-void calc_power_spectra_fifo(INDEX nimages, INDEX &useri_dist_max, STORE_REAL* image_mean, INDEX &dimr, unsigned int* power_spectra_avg_counter, STORE_REAL* ram_power_spectra, MY_REAL* azh_avgs)
+void calc_power_spectra_fifo(dm_context &ctx, INDEX nimages, INDEX &useri_dist_max, STORE_REAL* image_mean, INDEX &dimr, unsigned int* power_spectra_avg_counter, STORE_REAL* ram_power_spectra, MY_REAL* azh_avgs)
 {
 	INDEX j, jj;
 	lldiv_t group;
@@ -543,18 +536,18 @@ void calc_power_spectra_fifo(INDEX nimages, INDEX &useri_dist_max, STORE_REAL* i
 	fifo_min fifo;
 	INDEX npw;
 
-	if (nimages <= useri.dist_max)
+	if (nimages <= ctx.ui.dist_max)
 	{
 		useri_dist_max = nimages - 1;
 	}
 	else
 	{
-		useri_dist_max = useri.dist_max;
+		useri_dist_max = ctx.ui.dist_max;
 	}
 
-	group = std::div((long long)(useri_dist_max), (long long)(s_power_spectra.numerosity));
+	group = std::div((long long)(useri_dist_max), (long long)(ctx.s_power_spectra.numerosity));
 	n_group = (INDEX)(group.quot);
-	n_groups_reload = n_group + 1;
+	ctx.n_groups_reload = n_group + 1;
 	group_rem = (INDEX)(group.rem);
 	//----------------------------------------------------------------------
 	// progress: one step per image of each group's calc_diagonal loop; one per spectrum unloaded
@@ -563,134 +556,133 @@ void calc_power_spectra_fifo(INDEX nimages, INDEX &useri_dist_max, STORE_REAL* i
 		const INDEX ngr = n_group + ((0 != group_rem) ? 1 : 0);
 		for (INDEX g = 0; g < ngr; ++g)
 		{
-			const INDEX start = 1 + g * s_power_spectra.numerosity;
+			const INDEX start = 1 + g * ctx.s_power_spectra.numerosity;
 			if (start < nimages) tot += (std::uint64_t)(nimages - start);
 		}
-		s_prog_corr = 0;
-		s_prog_corr_total = tot;
-		s_prog_azh = 0;
-		s_prog_azh_total = (std::uint64_t)(useri_dist_max);
-		progress_update("correlation", 0, s_prog_corr_total);
-		progress_update("azimuthal", 0, s_prog_azh_total);
+		ctx.prog_corr = 0;
+		ctx.prog_corr_total = tot;
+		ctx.prog_azh = 0;
+		ctx.prog_azh_total = (std::uint64_t)(useri_dist_max);
+		progress_update(ctx.rc, "correlation", 0, ctx.prog_corr_total);
+		progress_update(ctx.rc, "azimuthal", 0, ctx.prog_azh_total);
 	}
 	//----------------------------------------------------------------------
-	if (useri.flg_graph_mode)
-		display_execution_map(useri.file_list.size(), execution_map);
+	if (ctx.ui.flg_graph_mode)
+		display_execution_map(ctx, ctx.ui.file_list.size(), ctx.execution_map.data());
 	//---------------------------------------------------------------------
-	fifo.init(s_power_spectra.numerosity, s_load_image.dim);
+	fifo.init(ctx.s_power_spectra.numerosity, ctx.s_load_image.dim);
 
-	// one group of s_power_spectra.numerosity lags after the other: the groups share the FIFO and the device
+	// one group of ctx.s_power_spectra.numerosity lags after the other: the groups share the FIFO and the device
 	// accumulators of the spectra, so they cannot run concurrently, and a group must be unloaded
 	// (pw_save_and_azth_avg) before the next one overwrites the accumulators.
 	// (Before: one std::thread per group, all at the same time, and a std::thread th1 that was never joined:
 	// std::terminate, exit 134, whenever the lags did not fit in memory in one pass.)
 	for (j = 0; j < n_group; ++j)
 	{
-		jj = 1 + j * s_power_spectra.numerosity;
+		jj = 1 + j * ctx.s_power_spectra.numerosity;
 		// calculating a group of power spectra
-		calc_diagonal(jj, &(power_spectra_avg_counter[jj]), fifo, nimages, image_mean);
+		calc_diagonal(ctx, jj, &(power_spectra_avg_counter[jj]), fifo, nimages, image_mean);
 		// npw is the number of power spectra to be transfered from the video card to the ram
-		npw = s_power_spectra.numerosity;
-		pw_save_and_azth_avg(ram_radial_lut, jj, npw, dimr, azh_avgs, ram_power_spectra);
-		s_prog_azh += (std::uint64_t)(npw);
-		progress_update("azimuthal", s_prog_azh, s_prog_azh_total);
+		npw = ctx.s_power_spectra.numerosity;
+		pw_save_and_azth_avg(ctx, ctx.ram_radial_lut, jj, npw, dimr, azh_avgs, ram_power_spectra);
+		ctx.prog_azh += (std::uint64_t)(npw);
+		progress_update(ctx.rc, "azimuthal", ctx.prog_azh, ctx.prog_azh_total);
 	}
 	//----------------------------------------------------------------------
 	// out of group elements
 	if (0 != group_rem)
 	{
-		fifo.init(group_rem, s_load_image.dim);
-		jj = 1 + j * s_power_spectra.numerosity;
-		calc_diagonal(jj, &(power_spectra_avg_counter[jj]), fifo, nimages, image_mean);
+		fifo.init(group_rem, ctx.s_load_image.dim);
+		jj = 1 + j * ctx.s_power_spectra.numerosity;
+		calc_diagonal(ctx, jj, &(power_spectra_avg_counter[jj]), fifo, nimages, image_mean);
 		npw = group_rem;
-		pw_save_and_azth_avg(ram_radial_lut, jj, npw, dimr, azh_avgs, ram_power_spectra);
-		s_prog_azh += (std::uint64_t)(npw);
-		progress_update("azimuthal", s_prog_azh, s_prog_azh_total);
+		pw_save_and_azth_avg(ctx, ctx.ram_radial_lut, jj, npw, dimr, azh_avgs, ram_power_spectra);
+		ctx.prog_azh += (std::uint64_t)(npw);
+		progress_update(ctx.rc, "azimuthal", ctx.prog_azh, ctx.prog_azh_total);
 	}
 	//-------------------------------------------------------------------------
-	update_execution_map(useri.file_list.size(), execution_map);
-	progress_finish("correlation", s_prog_corr_total);
-	progress_finish("azimuthal", s_prog_azh_total);
+	update_execution_map(ctx, ctx.ui.file_list.size(), ctx.execution_map.data());
+	progress_finish(ctx.rc, "correlation", ctx.prog_corr_total);
+	progress_finish(ctx.rc, "azimuthal", ctx.prog_azh_total);
 }
 
-void calc_power_spectra_autocorr(INDEX dimy, INDEX dimx, INDEX nimages, STORE_REAL* image_mean, INDEX& dimr, unsigned int* power_spectra_avg_counter, STORE_REAL* ram_power_spectra, MY_REAL* azh_avgs)
+void calc_power_spectra_autocorr(dm_context &ctx, INDEX dimy, INDEX dimx, INDEX nimages, STORE_REAL* image_mean, INDEX& dimr, unsigned int* power_spectra_avg_counter, STORE_REAL* ram_power_spectra, MY_REAL* azh_avgs)
 {
 	INDEX j,i;
 	lldiv_t group;
 	INDEX n_group, group_rem;
 	fifo_min fifo;
 	INDEX npw;
-	unsigned short* m_im = new unsigned short[dimy*dimx];
+	std::vector<unsigned short> m_im_mem(dimy * dimx);
+	unsigned short* m_im = m_im_mem.data();
 
-	group = std::div((long long)(s_fft_images.dim), (long long)(s_time_series.numerosity));
+	group = std::div((long long)(ctx.s_fft_images.dim), (long long)(ctx.s_time_series.numerosity));
 	n_group = (INDEX)(group.quot);
-	n_groups_reload = n_group + 1;
+	ctx.n_groups_reload = n_group + 1;
 	group_rem = (INDEX)(group.rem);
 	//-----------------------------------------
 	// progress: images read (all of them once per group), groups analysed, lags unloaded
 	{
 		const std::uint64_t ngr = (std::uint64_t)(n_group) + ((0 != group_rem) ? 1 : 0);
-		s_prog_load = 0;
-		s_prog_load_total = ngr * (std::uint64_t)(nimages);
-		s_prog_corr = 0;
-		s_prog_corr_total = ngr;
-		s_prog_azh = 0;
-		s_prog_azh_total = (std::uint64_t)(nimages);
-		progress_update("load", 0, s_prog_load_total);
-		progress_update("correlation", 0, s_prog_corr_total);
-		progress_update("azimuthal", 0, s_prog_azh_total);
+		ctx.prog_load = 0;
+		ctx.prog_load_total = ngr * (std::uint64_t)(nimages);
+		ctx.prog_corr = 0;
+		ctx.prog_corr_total = ngr;
+		ctx.prog_azh = 0;
+		ctx.prog_azh_total = (std::uint64_t)(nimages);
+		progress_update(ctx.rc, "load", 0, ctx.prog_load_total);
+		progress_update(ctx.rc, "correlation", 0, ctx.prog_corr_total);
+		progress_update(ctx.rc, "azimuthal", 0, ctx.prog_azh_total);
 	}
 	//-----------------------------------------
 	for (i = 0; i < n_group; ++i)
 	{
 		// 1) load all images to dev and move the fft values into the storage
-		load_memory_for_time_correlation(dimx, dimy, nimages, i* s_time_series.numerosity, s_time_series.numerosity, m_im, image_mean);
+		load_memory_for_time_correlation(ctx, dimx, dimy, nimages, i* ctx.s_time_series.numerosity, ctx.s_time_series.numerosity, m_im, image_mean);
 		// 2) analyze the time series 
-		time_series_analysis();
+		ctx.hw.time_series_analysis(ctx);
 		// 3) unrol time series and save partial results
-		save_partial_timeseries(nimages, i, s_time_series.numerosity, ram_power_spectra);
-		progress_update("correlation", ++s_prog_corr, s_prog_corr_total);
+		save_partial_timeseries(ctx, nimages, i, ctx.s_time_series.numerosity, ram_power_spectra);
+		progress_update(ctx.rc, "correlation", ++ctx.prog_corr, ctx.prog_corr_total);
 	}
 	if (0 != group_rem)
 	{
 		// 1) load all images to dev and move the fft values into the storage
-		load_memory_for_time_correlation(dimx, dimy, nimages, i* s_time_series.numerosity, group_rem, m_im, image_mean);
+		load_memory_for_time_correlation(ctx, dimx, dimy, nimages, i* ctx.s_time_series.numerosity, group_rem, m_im, image_mean);
 		// 2) analyze the time series 
-		time_series_analysis();
+		ctx.hw.time_series_analysis(ctx);
 		// 3) unrol time series and save partial results
-		save_partial_timeseries(nimages, i, group_rem, ram_power_spectra);
-		progress_update("correlation", ++s_prog_corr, s_prog_corr_total);
+		save_partial_timeseries(ctx, nimages, i, group_rem, ram_power_spectra);
+		progress_update(ctx.rc, "correlation", ++ctx.prog_corr, ctx.prog_corr_total);
 	}
 	//-------------------------------------------------
 	// reload merged partial results 
-	read_memory_after_time_correlation(nimages, dimr, azh_avgs, ram_power_spectra);
-	//--------------------------------------------------
-	delete[] m_im;
+	read_memory_after_time_correlation(ctx, nimages, dimr, azh_avgs, ram_power_spectra);
 }
 
-void load_memory_for_time_correlation(INDEX dimx, INDEX dimy, INDEX nimages, INDEX start_spacial_freq_in_lut, INDEX dimfreq, unsigned short *m_im, FFTW_REAL *image_mean)
+void load_memory_for_time_correlation(dm_context &ctx, INDEX dimx, INDEX dimy, INDEX nimages, INDEX start_spacial_freq_in_lut, INDEX dimfreq, unsigned short *m_im, FFTW_REAL *image_mean)
 {
 	INDEX ifile;
 	for (ifile = 0; ifile < nimages; ++ifile)
 	{
-		time_reading_from_disk.start();
-		if (false == load_image(useri.file_list[ifile], dimy, dimx, true, m_im, flg_display_read))
-			run_fail("cannot read the image " + useri.file_list[ifile]);
-		time_reading_from_disk.stop();
-		if (1 == image_to_dev(-1, image_mean[ifile], m_im, false))
+		ctx.time_reading_from_disk.start();
+		if (false == load_image(ctx.image_ref, ctx.err(), ctx.ui.file_list[ifile], dimy, dimx, true, m_im))
+			run_fail("cannot read the image " + ctx.ui.file_list[ifile]);
+		ctx.time_reading_from_disk.stop();
+		if (1 == ctx.hw.image_to_dev(ctx, -1, image_mean[ifile], m_im, false))
 		{
-			std::cerr << "warning an image (index = " << ifile << " appears to be null" << std::endl
+			ctx.err() << "warning an image (index = " << ifile << " appears to be null" << std::endl
 				<< "\t=> average has been put equal to one to avoid bad divisions" << std::endl;
 		}
-		time_reshuffling_memory.start();
-		lutfft_to_timeseries(dimfreq, (FFTW_REAL)(1.0), ifile, start_spacial_freq_in_lut);
-		time_reshuffling_memory.stop();
-		progress_update("load", ++s_prog_load, s_prog_load_total);
-		run_checkpoint();
+		ctx.time_reshuffling_memory.start();
+		ctx.hw.lutfft_to_timeseries(ctx, dimfreq, (FFTW_REAL)(1.0), ifile, start_spacial_freq_in_lut);
+		ctx.time_reshuffling_memory.stop();
+		progress_update(ctx.rc, "load", ++ctx.prog_load, ctx.prog_load_total);
+		run_checkpoint(ctx.rc);
 	}
 }
 
-void save_partial_timeseries(INDEX nimages, INDEX igroup, INDEX dimgroup, STORE_REAL *ram_power_spectra)
+void save_partial_timeseries(dm_context &ctx, INDEX nimages, INDEX igroup, INDEX dimgroup, STORE_REAL *ram_power_spectra)
 {
 	// ram_power_spectra is used as temporary memory area becuase it is big enough
 	INDEX i, ifile;
@@ -698,79 +690,79 @@ void save_partial_timeseries(INDEX nimages, INDEX igroup, INDEX dimgroup, STORE_
 	{
 		// the result can be put at the beggining of the memory area start_freq = 0
 
-		time_reshuffling_memory.start();
-		timeseries_to_lutpw(dimgroup, (FFTW_REAL)(1.0), ifile, (INDEX)(0), ram_power_spectra);
-		time_reshuffling_memory.stop();
+		ctx.time_reshuffling_memory.start();
+		ctx.hw.timeseries_to_lutpw(ctx, dimgroup, (FFTW_REAL)(1.0), ifile, (INDEX)(0), ram_power_spectra);
+		ctx.time_reshuffling_memory.stop();
 
-		time_writing_on_disk.start();
-		writeappend_partial_lutpw(igroup, ifile, dimgroup, ram_power_spectra);
-		time_writing_on_disk.stop();
-		run_checkpoint();
+		ctx.time_writing_on_disk.start();
+		writeappend_partial_lutpw(ctx.rc, ctx.ui.power_spectra_filename, igroup, ifile, dimgroup, ram_power_spectra);
+		ctx.time_writing_on_disk.stop();
+		run_checkpoint(ctx.rc);
 	}
 }
 
 
-void read_memory_after_time_correlation(INDEX nimages, INDEX dimr, MY_REAL *azh_avgs, FFTW_REAL *ram_power_spectra)
+void read_memory_after_time_correlation(dm_context &ctx, INDEX nimages, INDEX dimr, MY_REAL *azh_avgs, FFTW_REAL *ram_power_spectra)
 {
 	INDEX i,ifile;
 	for (ifile = 0; ifile < nimages; ++ifile)
 	{
 		// Warning for cpu execution:
-		// We load the file to dev_power_spectra_cpu which is the variable read by the
+		// We load the file to ctx.dev_power_spectra_cpu which is the variable read by the
 		// function pw_save_and_azth_avg to simulate the download of data from gpu.
 
-		time_reading_from_disk.start();
-		read_mergedpartial_lutpw(ifile, s_fft_images.dim, dev_power_spectra_cpu);
-		time_reading_from_disk.stop();
+		ctx.time_reading_from_disk.start();
+		read_mergedpartial_lutpw(ctx.rc, ctx.ui.power_spectra_filename, ifile, ctx.s_fft_images.dim, ctx.dev_power_spectra_cpu);
+		ctx.time_reading_from_disk.stop();
 
-		pw_save_and_azth_avg(ram_radial_lut, ifile, (INDEX)(1), dimr, azh_avgs, ram_power_spectra);
-		progress_update("azimuthal", ++s_prog_azh, s_prog_azh_total);
-		run_checkpoint();
+		pw_save_and_azth_avg(ctx, ctx.ram_radial_lut, ifile, (INDEX)(1), dimr, azh_avgs, ram_power_spectra);
+		progress_update(ctx.rc, "azimuthal", ++ctx.prog_azh, ctx.prog_azh_total);
+		run_checkpoint(ctx.rc);
 	}
 }
 
-void time_series_analysis_cpu()
+void time_series_analysis_cpu(dm_context &ctx)
 {
-	time_time_correlation.start();
-	timeseries_analysis_cpu(useri.nthread);
-	time_time_correlation.stop();
+	ctx.time_time_correlation.start();
+	timeseries_analysis_cpu(ctx, ctx.ui.nthread);
+	ctx.time_time_correlation.stop();
 }
 
-void power_spectra_from_dev(INDEX n_pw, unsigned int* ram_radial_lut, STORE_REAL ram_power_spectra[], INDEX start_dist_display, bool flg_debug)
+void power_spectra_from_dev(dm_context &ctx, INDEX n_pw, unsigned int* radial_lut, STORE_REAL ram_power_spectra[], INDEX start_dist_display, bool flg_debug)
 {
 	INDEX i, dim_normal;
 	STORE_REAL* power_spectrum_r;
-	time_from_device_to_host.start();
+	ctx.time_from_device_to_host.start();
 
-	dim_normal = s_load_image.dim / 2;
+	dim_normal = ctx.s_load_image.dim / 2;
 
-	power_spectrum_r = new STORE_REAL[s_power_spectra.dim * s_power_spectra.numerosity];
+	power_spectrum_r = new STORE_REAL[ctx.s_power_spectra.dim * ctx.s_power_spectra.numerosity];
 
-	copy_power_spectra_from_dev(power_spectrum_r);
+	ctx.hw.copy_power_spectra_from_dev(ctx, power_spectrum_r);
 	//---------------------------------------------------------------
-	if (useri.flg_graph_mode)
+	if (ctx.ui.flg_graph_mode)
 	{
 		for (int kk = 0; kk < n_pw; ++kk)
 		{
-			display_power_spectrum_r(kk + start_dist_display, &(power_spectrum_r[kk * s_power_spectra.dim]));
-			display_wait(10);
+			display_power_spectrum_r(ctx, kk + start_dist_display, &(power_spectrum_r[kk * ctx.s_power_spectra.dim]));
+			display_wait(ctx, 10);
 		}
 	}
 	//---------------------------------------------------------------
 
 	for (i = 0; i < n_pw; ++i)
-		radial_lut_rad_to_normal(dim_normal, s_power_spectra.dim, ram_radial_lut,
-			&(power_spectrum_r[i * s_power_spectra.dim]), &(ram_power_spectra[i * dim_normal]));
+		radial_lut_rad_to_normal(dim_normal, ctx.s_power_spectra.dim, ctx.ram_radial_lut,
+			&(power_spectrum_r[i * ctx.s_power_spectra.dim]), &(ram_power_spectra[i * dim_normal]));
 
-	time_from_device_to_host.stop();
+	ctx.time_from_device_to_host.stop();
 
 	delete[] power_spectrum_r;
 
-	if (true == flg_debug && useri.flg_graph_mode)
+	if (true == flg_debug && ctx.ui.flg_graph_mode)
 	{
 		for (i = 0; i < n_pw; ++i)
 		{
-			display_power_spectrum_normal(0, &(ram_power_spectra[i * dim_normal]));
+			display_power_spectrum_normal(ctx, 0, &(ram_power_spectra[i * dim_normal]));
 		}
 	}
 

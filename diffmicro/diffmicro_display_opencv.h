@@ -18,8 +18,11 @@ This file is part of diffmicro.
 #ifndef _DIFFMICRO_DISPLAY_OPENCV_H_
 #define _DIFFMICRO_DISPLAY_OPENCV_H_
 
-/*!Installs the OpenCV GRAPH_MODE displays as the display backend of diffmicro_display.h
-(executable built with DIFFMICRO_WITH_OPENCV_GUI only).*/
-void diffmicro_display_install_opencv();
+#include "diffmicro_display.h"
+
+/*!The OpenCV GRAPH_MODE displays (backend of diffmicro_display.h), for the runs of the command-line program
+(executable built with DIFFMICRO_WITH_OPENCV_GUI only). The windows and their data are state of this program,
+not of the run (one GRAPH_MODE run per process).*/
+const diffmicro_display_backend *diffmicro_display_opencv_backend();
 
 #endif

@@ -38,46 +38,7 @@ This functions are written for diffmicro.exe application.
 #include "correlation.h"
 #include "cuda_check.h"
 #include "device_launch_parameters.h"
-#ifdef DIFFMICRO_WITH_OPENCV_GUI
-// debug display of image_to_dev_gpu (flg_debug == true, never used in a normal run)
-#include "figure_opencv.h"
-window_display_opencv *fft_window(NULL);
-window_display_opencv *image_window(NULL);
-#endif
-double *image_l(NULL);
-double *module_fft(NULL);
-double *phase_fft(NULL);
-std::uint16_t *tmp_display_i16(NULL);
-CUFFT_COMPLEX *tmp_display_cpx(NULL);
-
-sizes s_load_image;
-sizes s_radial_lut;
-sizes s_fft;
-sizes s_fft_images;
-sizes s_power_spectra;
-sizes s_time_series;
-sizes s_fft_time;
-
-
-unsigned short *dev_im_gpu(NULL);
-unsigned int *dev_radial_lut_gpu(NULL);
-CUFFT_COMPLEX *dev_fft_gpu(NULL);
-CUFFT_COMPLEX* dev_fft_time_gpu(NULL);
-CUFFT_REAL* dev_corr_gpu(NULL);
-CUFFT_COMPLEX *dev_images_gpu(NULL);
-CUFFT_COMPLEX *dev_image_sot_gpu(NULL);
-STORE_REAL *dev_power_spectra_gpu(NULL);
-
-
-
-
-//! this is the inverse norm of the FFT to have the operation normalized (1/sqrt(Npix)); the image gain
-//! in image_to_dev_gpu is one_over_fft_norm/65536, as one_over_fft_norm_cpu/65536 in image_to_dev_cpu
-CUFFT_REAL one_over_fft_norm;
-//! CUDA variable necessary to calculate a FFT
-static cufftHandle plan; // file-local: correlation_cpu.cpp has its own "plan" (fftw)
-cufftHandle tplan;
-
+// The memory areas, FFT plans and sizes of a run are members of dm_context (diffmicro_context.h).
 
 /*!
 from image in unsigned short format to a CUFFT_COMPLEX memory area where the FFT will be calculated
@@ -263,21 +224,21 @@ __global__ void complextorealwithgain_gpu(INDEX dim, CUFFT_COMPLEX vets[], CUFFT
 	}
 }
 
-void time_series_analysis_gpu() {
+void time_series_analysis_gpu(dm_context &ctx) {
 
 	cuda_exec mycuda_dim_t, mycuda_dim, mycuda_dim_dim_t;
 
 	lldiv_t group;
 	INDEX i, n_group, group_rem;
 
-	time_time_correlation.start();
+	ctx.time_time_correlation.start();
 	
-	calc_cuda_exec(s_time_series.dim, deviceProp.maxThreadsPerBlock, &mycuda_dim);
-	calc_cuda_exec(useri.nthread_gpu, deviceProp.maxThreadsPerBlock, &mycuda_dim_t);
-	calc_cuda_exec(s_time_series.dim * useri.nthread_gpu, deviceProp.maxThreadsPerBlock, &mycuda_dim_dim_t);
+	calc_cuda_exec(ctx.s_time_series.dim, ctx.device_prop.maxThreadsPerBlock, &mycuda_dim);
+	calc_cuda_exec(ctx.ui.nthread_gpu, ctx.device_prop.maxThreadsPerBlock, &mycuda_dim_t);
+	calc_cuda_exec(ctx.s_time_series.dim * ctx.ui.nthread_gpu, ctx.device_prop.maxThreadsPerBlock, &mycuda_dim_dim_t);
 
 
-	group = std::div((long long)(s_time_series.numerosity), (long long)(useri.nthread_gpu));
+	group = std::div((long long)(ctx.s_time_series.numerosity), (long long)(ctx.ui.nthread_gpu));
 	n_group = (INDEX)(group.quot);
 	group_rem = (INDEX)(group.rem);
 
@@ -286,8 +247,8 @@ void time_series_analysis_gpu() {
 
 	for (i = 0; i < n_group; ++i)
 	{
-		//std::cout << i << std::endl;
-		timeseriesanalysis_gpu(s_time_series.dim, useri.nthread_gpu , &dev_images_gpu[i*useri.nthread_gpu* s_time_series.dim], s_fft_time.dim, dev_fft_time_gpu, &tplan, dev_corr_gpu,
+		//ctx.out() << i << std::endl;
+		timeseriesanalysis_gpu(ctx, ctx.s_time_series.dim, ctx.ui.nthread_gpu , &ctx.dev_images_gpu[i*ctx.ui.nthread_gpu* ctx.s_time_series.dim], ctx.s_fft_time.dim, ctx.dev_fft_time_gpu, &ctx.cufft_tplan, ctx.dev_corr_gpu,
 			mycuda_dim_t, mycuda_dim, mycuda_dim_dim_t);
 
 		
@@ -295,63 +256,63 @@ void time_series_analysis_gpu() {
 	}
 	if (0 != group_rem)
 	{
-		calc_cuda_exec(group_rem, deviceProp.maxThreadsPerBlock, &mycuda_dim_t);
-		calc_cuda_exec(s_time_series.dim * group_rem, deviceProp.maxThreadsPerBlock, &mycuda_dim_dim_t);
-		timeseriesanalysis_gpu(s_time_series.dim, group_rem, &dev_images_gpu[i * useri.nthread_gpu * s_time_series.dim], s_fft_time.dim, dev_fft_time_gpu, &tplan, dev_corr_gpu,
+		calc_cuda_exec(group_rem, ctx.device_prop.maxThreadsPerBlock, &mycuda_dim_t);
+		calc_cuda_exec(ctx.s_time_series.dim * group_rem, ctx.device_prop.maxThreadsPerBlock, &mycuda_dim_dim_t);
+		timeseriesanalysis_gpu(ctx, ctx.s_time_series.dim, group_rem, &ctx.dev_images_gpu[i * ctx.ui.nthread_gpu * ctx.s_time_series.dim], ctx.s_fft_time.dim, ctx.dev_fft_time_gpu, &ctx.cufft_tplan, ctx.dev_corr_gpu,
 			mycuda_dim_t, mycuda_dim, mycuda_dim_dim_t);
 
 	}
 
-	time_time_correlation.stop();
+	ctx.time_time_correlation.stop();
 
-	time_from_device_to_host.start();
-	DM_CUDA(cudaMemcpy(dev_images_cpu, dev_images_gpu, s_time_series.memory_tot, cudaMemcpyDeviceToHost));
-	time_from_device_to_host.stop();
+	ctx.time_from_device_to_host.start();
+	DM_CUDA(cudaMemcpy(ctx.dev_images_cpu, ctx.dev_images_gpu, ctx.s_time_series.memory_tot, cudaMemcpyDeviceToHost));
+	ctx.time_from_device_to_host.stop();
 
-	/*timeseriesanalysis_gpu(s_time_series.dim, s_time_series.numerosity, dev_images_gpu, s_fft_time.dim, dev_fft_time_gpu, &tplan, dev_corr_gpu,
+	/*timeseriesanalysis_gpu(ctx, ctx.s_time_series.dim, ctx.s_time_series.numerosity, ctx.dev_images_gpu, ctx.s_fft_time.dim, ctx.dev_fft_time_gpu, &ctx.cufft_tplan, ctx.dev_corr_gpu,
 		mycuda_dim_t, mycuda_dim, mycuda_dim_dim_t);*/
 
-	//timeseriesanalysis_gpu(dim, dim_tseries, yinputg2, dimp, yg2, &plan, out_f2_g, mycuda_dim_t, mycuda_dim, mycuda_dim_dim_t);
+	//timeseriesanalysis_gpu(ctx, dim, dim_tseries, yinputg2, dimp, yg2, &ctx.cufft_plan, out_f2_g, mycuda_dim_t, mycuda_dim, mycuda_dim_dim_t);
 	
 }
 
-void timeseries_to_lutpw_gpu(INDEX dimcopy, CUFFT_REAL gain, INDEX t, INDEX starting_freq, STORE_REAL* ram_power_spectra) {
+void timeseries_to_lutpw_gpu(dm_context &ctx, INDEX dimcopy, CUFFT_REAL gain, INDEX t, INDEX starting_freq, STORE_REAL* ram_power_spectra) {
 
 	cuda_exec mycuda_dim_ii;
-	calc_cuda_exec(dimcopy, deviceProp.maxThreadsPerBlock, &mycuda_dim_ii);
+	calc_cuda_exec(dimcopy, ctx.device_prop.maxThreadsPerBlock, &mycuda_dim_ii);
 
-	timeseries_to_lutfft_gpu(dimcopy, gain, t, starting_freq);
-	//complex_to_real_with_gain_cpu(useri.nthread, dimcopy, dev_image_sot_cpu,
-	//		(FFTW_REAL)(1.0), dev_power_spectra_cpu);
+	timeseries_to_lutfft_gpu(ctx, dimcopy, gain, t, starting_freq);
+	//complex_to_real_with_gain_cpu(ctx.ui.nthread, dimcopy, ctx.dev_image_sot_cpu,
+	//		(FFTW_REAL)(1.0), ctx.dev_power_spectra_cpu);
 	complextorealwithgain_gpu<<<mycuda_dim_ii.nbk, mycuda_dim_ii.nth >>>
-		( dimcopy, dev_image_sot_gpu,(FFTW_REAL)(1.0), dev_power_spectra_gpu);
+		( dimcopy, ctx.dev_image_sot_gpu,(FFTW_REAL)(1.0), ctx.dev_power_spectra_gpu);
 	DM_CUDA_LAUNCH("complextorealwithgain_gpu");
 
-	DM_CUDA(cudaMemcpy(ram_power_spectra, dev_power_spectra_gpu, sizeof(CUFFT_REAL)* dimcopy, cudaMemcpyDeviceToHost));
+	DM_CUDA(cudaMemcpy(ram_power_spectra, ctx.dev_power_spectra_gpu, sizeof(CUFFT_REAL)* dimcopy, cudaMemcpyDeviceToHost));
 
 
 
 }
-void timeseries_to_lutfft_gpu(INDEX dimcopy, CUFFT_REAL gain, INDEX t, INDEX starting_freq) {
+void timeseries_to_lutfft_gpu(dm_context &ctx, INDEX dimcopy, CUFFT_REAL gain, INDEX t, INDEX starting_freq) {
 
 	cuda_exec mycuda_dim_ii;
-	calc_cuda_exec(dimcopy, deviceProp.maxThreadsPerBlock, &mycuda_dim_ii);
+	calc_cuda_exec(dimcopy, ctx.device_prop.maxThreadsPerBlock, &mycuda_dim_ii);
 
-	cpx_col2row_gain_gpu<<<mycuda_dim_ii.nbk, mycuda_dim_ii.nth >>>(dimcopy, s_time_series.dim, t, dev_images_gpu, gain,
-		(INDEX)(1), starting_freq, dev_image_sot_gpu);
+	cpx_col2row_gain_gpu<<<mycuda_dim_ii.nbk, mycuda_dim_ii.nth >>>(dimcopy, ctx.s_time_series.dim, t, ctx.dev_images_gpu, gain,
+		(INDEX)(1), starting_freq, ctx.dev_image_sot_gpu);
 	DM_CUDA_LAUNCH("cpx_col2row_gain_gpu");
 
 
 }
 
 
-void lutfft_to_timeseries_gpu(INDEX dimcopy, CUFFT_REAL gain, INDEX t, INDEX starting_freq) {
+void lutfft_to_timeseries_gpu(dm_context &ctx, INDEX dimcopy, CUFFT_REAL gain, INDEX t, INDEX starting_freq) {
 
 	cuda_exec mycuda_dim_i;
-	calc_cuda_exec(dimcopy, deviceProp.maxThreadsPerBlock, &mycuda_dim_i);
+	calc_cuda_exec(dimcopy, ctx.device_prop.maxThreadsPerBlock, &mycuda_dim_i);
 
-	cpx_row2col_gain_gpu<<<mycuda_dim_i.nbk, mycuda_dim_i.nth >>>(dimcopy, (INDEX)(1), starting_freq, dev_image_sot_gpu, gain,
-		s_time_series.dim, t, dev_images_gpu);
+	cpx_row2col_gain_gpu<<<mycuda_dim_i.nbk, mycuda_dim_i.nth >>>(dimcopy, (INDEX)(1), starting_freq, ctx.dev_image_sot_gpu, gain,
+		ctx.s_time_series.dim, t, ctx.dev_images_gpu);
 	DM_CUDA_LAUNCH("cpx_row2col_gain_gpu");
 
 }
@@ -372,7 +333,7 @@ void number_bk_th(INDEX dim, unsigned int n_max_th, unsigned int &nbk, unsigned 
 		}
 }*/
 
-void calc_sizes(INDEX dimy, INDEX dimx, INDEX n_tot, INDEX size_of_element, sizes &s)
+void calc_sizes(dm_context &ctx, INDEX dimy, INDEX dimx, INDEX n_tot, INDEX size_of_element, sizes &s)
 {
 	s.dimx = dimx;
 	s.dimy = dimy;
@@ -381,11 +342,11 @@ void calc_sizes(INDEX dimy, INDEX dimx, INDEX n_tot, INDEX size_of_element, size
 	s.dim = dimx * dimy;
 	s.memory_one = s.dim * size_of_element;
 	s.memory_tot = n_tot * s.memory_one;
-	calc_cuda_exec(s.dim, deviceProp.maxThreadsPerBlock, &s.cexe);
+	calc_cuda_exec(s.dim, ctx.device_prop.maxThreadsPerBlock, &s.cexe);
 }
 
 
-int gpu_allocation(int flg_mode, INDEX &nimages, INDEX &dimy, INDEX &dimx, INDEX &dim_power_spectrum, unsigned int *ram_radial_lut)
+int gpu_allocation(dm_context &ctx, int flg_mode, INDEX &nimages, INDEX &dimy, INDEX &dimx, INDEX &dim_power_spectrum, unsigned int *ram_radial_lut)
 {
 	int alloc_status_li, alloc_status_fft, alloc_status_pw, alloc_status_im, alloc_status_plan , alloc_status_plan_time, alloc_status_rlut, alloc_status_imsot;
 	int alloc_status_fftime, alloc_status_corr_g;
@@ -395,40 +356,40 @@ int gpu_allocation(int flg_mode, INDEX &nimages, INDEX &dimy, INDEX &dimx, INDEX
 	INDEX dimtimeseries_exponent, dimtimeseries_zeropadding;
 	double capacity_d;
 
-	calc_sizes(dimy, dimx, 1, sizeof(unsigned short), s_load_image);
-	calc_sizes(1, dim_power_spectrum, 1, sizeof(unsigned int), s_radial_lut);
-	calc_sizes(dimy, dimx, 1, sizeof(CUFFT_COMPLEX), s_fft);
-	calc_sizes(1, dim_power_spectrum, 1, sizeof(CUFFT_COMPLEX), s_fft_images);
-	calc_sizes(1, dim_power_spectrum, 1, sizeof(STORE_REAL), s_power_spectra);
-	calc_sizes(1, nimages, 1, sizeof(CUFFT_COMPLEX), s_time_series);
+	calc_sizes(ctx, dimy, dimx, 1, sizeof(unsigned short), ctx.s_load_image);
+	calc_sizes(ctx, 1, dim_power_spectrum, 1, sizeof(unsigned int), ctx.s_radial_lut);
+	calc_sizes(ctx, dimy, dimx, 1, sizeof(CUFFT_COMPLEX), ctx.s_fft);
+	calc_sizes(ctx, 1, dim_power_spectrum, 1, sizeof(CUFFT_COMPLEX), ctx.s_fft_images);
+	calc_sizes(ctx, 1, dim_power_spectrum, 1, sizeof(STORE_REAL), ctx.s_power_spectra);
+	calc_sizes(ctx, 1, nimages, 1, sizeof(CUFFT_COMPLEX), ctx.s_time_series);
 	// Calculating the closes power of 2 that allows for zero-padding
 	dimtimeseries_exponent = (INDEX)(std::ceil(std::log((FFTW_REAL)(nimages)) / std::log(2.0))) + 1;
 	dimtimeseries_zeropadding = 1;
 	for (i = 0; i < dimtimeseries_exponent; ++i) dimtimeseries_zeropadding *= 2;
-	calc_sizes(1, dimtimeseries_zeropadding, 1, sizeof(CUFFT_COMPLEX), s_fft_time);
+	calc_sizes(ctx, 1, dimtimeseries_zeropadding, 1, sizeof(CUFFT_COMPLEX), ctx.s_fft_time);
 
 	// extimating video card capability of storing the same number of power spectra and
 	// FFT of different images
-	free_video_memory = (INDEX)(deviceProp.totalGlobalMem) - (s_load_image.memory_tot + s_fft.memory_tot + s_radial_lut.memory_tot + s_fft_images.memory_one);
+	free_video_memory = (INDEX)(ctx.device_prop.totalGlobalMem) - (ctx.s_load_image.memory_tot + ctx.s_fft.memory_tot + ctx.s_radial_lut.memory_tot + ctx.s_fft_images.memory_one);
 	
 
-	switch (useri.execution_mode)
+	switch (ctx.ui.execution_mode)
 	{
 	case DIFFMICRO_MODE_FIFO:
-		image_p_spectrum_memory = s_power_spectra.memory_one + s_fft_images.memory_one;
+		image_p_spectrum_memory = ctx.s_power_spectra.memory_one + ctx.s_fft_images.memory_one;
 
 		capacity = free_video_memory / image_p_spectrum_memory;
 		if (capacity > nimages) capacity = nimages;
 		break;
 	case DIFFMICRO_MODE_TIMECORRELATION:
 		//memory.tot
-		free_video_memory -= s_fft_time.memory_one * useri.nthread_gpu;
-		image_p_spectrum_memory = s_time_series.memory_one;
+		free_video_memory -= ctx.s_fft_time.memory_one * ctx.ui.nthread_gpu;
+		image_p_spectrum_memory = ctx.s_time_series.memory_one;
 		capacity = free_video_memory / image_p_spectrum_memory;
-		if (capacity > s_fft_images.dim) capacity = s_fft_images.dim;
+		if (capacity > ctx.s_fft_images.dim) capacity = ctx.s_fft_images.dim;
 		break;
 	default:
-		std::cerr << "invalid diffmicro mode" << std::endl;
+		ctx.err() << "invalid diffmicro mode" << std::endl;
 		return 1;
 		break;
 	}
@@ -437,13 +398,13 @@ int gpu_allocation(int flg_mode, INDEX &nimages, INDEX &dimy, INDEX &dimx, INDEX
 
 	if(capacity == 0)
 		{
-			std::cerr <<"not enough video card memory for this task"<<std::endl;
+			ctx.err() <<"not enough video card memory for this task"<<std::endl;
 			return 1; // (was "return false", i.e. 0 = success)
 		}
 
 		
-	one_over_fft_norm = (CUFFT_REAL)(1./(sqrt((CUFFT_REAL)(dimx * dimy))));
-	gpu_free_pointers();
+	ctx.one_over_fft_norm = (CUFFT_REAL)(1./(sqrt((CUFFT_REAL)(dimx * dimy))));
+	gpu_free_pointers(ctx);
 
 	//----------------------------------------------------------------------------
 	// ALLOCATION
@@ -453,29 +414,30 @@ int gpu_allocation(int flg_mode, INDEX &nimages, INDEX &dimy, INDEX &dimx, INDEX
 	//----------------------------------------------------------
 	// CUFFT initialization
 #if (CUFFT_TYPE == CUFFT_TYPE_FLOAT)
-	alloc_status_plan = cufftPlan2d(&plan, dimy, dimx, CUFFT_C2C);
-	//cufftExecC2C(plan, dev_fft, dev_fft, CUFFT_FORWARD);
+	alloc_status_plan = cufftPlan2d(&ctx.cufft_plan, dimy, dimx, CUFFT_C2C);
+	//cufftExecC2C(ctx.cufft_plan, dev_fft, dev_fft, CUFFT_FORWARD);
 #elif (CUFFT_TYPE == CUFFT_TYPE_DOUBLE)
-	alloc_status_plan = cufftPlan2d(&plan, dimy, dimx, CUFFT_Z2Z);
-	//cufftExecZ2Z(plan, dev_fft, dev_fft, CUFFT_FORWARD);
+	alloc_status_plan = cufftPlan2d(&ctx.cufft_plan, dimy, dimx, CUFFT_Z2Z);
+	ctx.has_cufft_plan = (CUFFT_SUCCESS == alloc_status_plan);
+	//cufftExecZ2Z(ctx.cufft_plan, dev_fft, dev_fft, CUFFT_FORWARD);
 #else
 #error Unknown CUDA type selected
 #endif
 
 	cufft_check_call((cufftResult)(alloc_status_plan), "cufftPlan2d", __FILE__, __LINE__); // plan of the image FFT
 
-	switch (useri.execution_mode)
+	switch (ctx.ui.execution_mode)
 	{
 	case DIFFMICRO_MODE_FIFO:
 
 		
 
-		alloc_status_im = cudaMalloc(&dev_images_gpu, s_fft_images.memory_one * capacity );
-		alloc_status_pw = cudaMalloc(&dev_power_spectra_gpu, s_power_spectra.memory_one * capacity );
-		alloc_status_fft = cudaMalloc(&dev_fft_gpu, s_fft.memory_tot );
-		alloc_status_li = cudaMalloc(&dev_im_gpu, s_load_image.memory_tot );
-		alloc_status_rlut = cudaMalloc(&dev_radial_lut_gpu, s_radial_lut.memory_tot );
-		alloc_status_imsot = cudaMalloc(&dev_image_sot_gpu, s_fft_images.memory_one);
+		alloc_status_im = cudaMalloc(&ctx.dev_images_gpu, ctx.s_fft_images.memory_one * capacity );
+		alloc_status_pw = cudaMalloc(&ctx.dev_power_spectra_gpu, ctx.s_power_spectra.memory_one * capacity );
+		alloc_status_fft = cudaMalloc(&ctx.dev_fft_gpu, ctx.s_fft.memory_tot );
+		alloc_status_li = cudaMalloc(&ctx.dev_im_gpu, ctx.s_load_image.memory_tot );
+		alloc_status_rlut = cudaMalloc(&ctx.dev_radial_lut_gpu, ctx.s_radial_lut.memory_tot );
+		alloc_status_imsot = cudaMalloc(&ctx.dev_image_sot_gpu, ctx.s_fft_images.memory_one);
 		capacity_d = (double)(capacity);
 		while((cudaSuccess != alloc_status_pw) || (cudaSuccess != alloc_status_im) ||
 					 (cudaSuccess != alloc_status_li) || (cudaSuccess != alloc_status_fft) ||
@@ -486,36 +448,37 @@ int gpu_allocation(int flg_mode, INDEX &nimages, INDEX &dimy, INDEX &dimx, INDEX
 				capacity_d = std::floor( capacity_d * 0.95);
 				capacity = (INDEX)(capacity_d);
 				if (0 == capacity) break; // even one image does not fit (the loop never ended before)
-				if(CUFFT_SUCCESS == alloc_status_plan) cufftDestroy(plan);
-				if(cudaSuccess == alloc_status_pw) cudaFree(dev_power_spectra_gpu);
-				if(cudaSuccess == alloc_status_im) cudaFree(dev_images_gpu);
-				if(cudaSuccess == alloc_status_li) cudaFree(dev_im_gpu);
-				if(cudaSuccess == alloc_status_fft) cudaFree(dev_fft_gpu);
-				if(cudaSuccess == alloc_status_rlut) cudaFree(dev_radial_lut_gpu);
-				if(cudaSuccess == alloc_status_imsot) cudaFree(dev_image_sot_gpu);
+				if(CUFFT_SUCCESS == alloc_status_plan) { cufftDestroy(ctx.cufft_plan); ctx.has_cufft_plan = false; }
+				if(cudaSuccess == alloc_status_pw) cudaFree(ctx.dev_power_spectra_gpu);
+				if(cudaSuccess == alloc_status_im) cudaFree(ctx.dev_images_gpu);
+				if(cudaSuccess == alloc_status_li) cudaFree(ctx.dev_im_gpu);
+				if(cudaSuccess == alloc_status_fft) cudaFree(ctx.dev_fft_gpu);
+				if(cudaSuccess == alloc_status_rlut) cudaFree(ctx.dev_radial_lut_gpu);
+				if(cudaSuccess == alloc_status_imsot) cudaFree(ctx.dev_image_sot_gpu);
 				//----------------------------------------------------------
 				// CUFFT initialization
 				#if (CUFFT_TYPE == CUFFT_TYPE_FLOAT)
-					alloc_status_plan = cufftPlan2d(&plan, dimy, dimx, CUFFT_C2C);
-					//cufftExecC2C(plan, dev_fft, dev_fft, CUFFT_FORWARD);
+					alloc_status_plan = cufftPlan2d(&ctx.cufft_plan, dimy, dimx, CUFFT_C2C);
+					//cufftExecC2C(ctx.cufft_plan, dev_fft, dev_fft, CUFFT_FORWARD);
 				#elif (CUFFT_TYPE == CUFFT_TYPE_DOUBLE)
-					alloc_status_plan = cufftPlan2d(&plan, dimy, dimx, CUFFT_Z2Z);
-					//cufftExecZ2Z(plan, dev_fft, dev_fft, CUFFT_FORWARD);
+					alloc_status_plan = cufftPlan2d(&ctx.cufft_plan, dimy, dimx, CUFFT_Z2Z);
+	ctx.has_cufft_plan = (CUFFT_SUCCESS == alloc_status_plan);
+					//cufftExecZ2Z(ctx.cufft_plan, dev_fft, dev_fft, CUFFT_FORWARD);
 				#else
 					#error Unknown CUDA type selected
 				#endif
 
-				alloc_status_im = cudaMalloc(&dev_images_gpu, s_fft_images.memory_one * capacity );
-				alloc_status_pw = cudaMalloc(&dev_power_spectra_gpu, s_power_spectra.memory_one * capacity );
-				alloc_status_fft = cudaMalloc(&dev_fft_gpu, s_fft.memory_tot );
-				alloc_status_li = cudaMalloc(&dev_im_gpu, s_load_image.memory_tot );
-				alloc_status_rlut = cudaMalloc(&dev_radial_lut_gpu, s_radial_lut.memory_tot);
-				alloc_status_imsot = cudaMalloc(&dev_image_sot_gpu, s_fft_images.memory_one);
+				alloc_status_im = cudaMalloc(&ctx.dev_images_gpu, ctx.s_fft_images.memory_one * capacity );
+				alloc_status_pw = cudaMalloc(&ctx.dev_power_spectra_gpu, ctx.s_power_spectra.memory_one * capacity );
+				alloc_status_fft = cudaMalloc(&ctx.dev_fft_gpu, ctx.s_fft.memory_tot );
+				alloc_status_li = cudaMalloc(&ctx.dev_im_gpu, ctx.s_load_image.memory_tot );
+				alloc_status_rlut = cudaMalloc(&ctx.dev_radial_lut_gpu, ctx.s_radial_lut.memory_tot);
+				alloc_status_imsot = cudaMalloc(&ctx.dev_image_sot_gpu, ctx.s_fft_images.memory_one);
 
 			}
 		if (0 == capacity)
 		{
-			std::cerr << "not enough video card memory for this task (allocation failed down to 0 images)" << std::endl;
+			ctx.err() << "not enough video card memory for this task (allocation failed down to 0 images)" << std::endl;
 			return 1;
 		}
 		cufft_check_call((cufftResult)(alloc_status_plan), "cufftPlan2d", __FILE__, __LINE__);
@@ -532,9 +495,9 @@ int gpu_allocation(int flg_mode, INDEX &nimages, INDEX &dimy, INDEX &dimx, INDEX
 		// this fact is purely experimental and I cannot explain why it happens!!!
 				// CUFFT initialization
 				#if (CUFFT_TYPE == CUFFT_TYPE_FLOAT)
-					DM_CUFFT(cufftExecC2C(plan, dev_fft, dev_fft, CUFFT_FORWARD));
+					DM_CUFFT(cufftExecC2C(ctx.cufft_plan, dev_fft, dev_fft, CUFFT_FORWARD));
 				#elif (CUFFT_TYPE == CUFFT_TYPE_DOUBLE)
-					DM_CUFFT(cufftExecZ2Z(plan, dev_fft_gpu, dev_fft_gpu, CUFFT_FORWARD));
+					DM_CUFFT(cufftExecZ2Z(ctx.cufft_plan, ctx.dev_fft_gpu, ctx.dev_fft_gpu, CUFFT_FORWARD));
 				#else
 					#error Unknown CUDA type selected
 				#endif
@@ -545,32 +508,33 @@ int gpu_allocation(int flg_mode, INDEX &nimages, INDEX &dimy, INDEX &dimx, INDEX
 		//----------------------------------------------------------
 
 
-		calc_sizes(1, dim_power_spectrum, capacity, sizeof(CUFFT_COMPLEX), s_fft_images);
-		tot_memory_fft_images = s_fft_images.memory_tot;
+		calc_sizes(ctx, 1, dim_power_spectrum, capacity, sizeof(CUFFT_COMPLEX), ctx.s_fft_images);
+		ctx.tot_memory_fft_images = ctx.s_fft_images.memory_tot;
 
-		calc_sizes(1, dim_power_spectrum, capacity, sizeof(STORE_REAL), s_power_spectra);
-		tot_calculation_memory = s_power_spectra.memory_tot;
-		DM_CUDA(cudaMemcpy(dev_radial_lut_gpu, ram_radial_lut, s_radial_lut.memory_one, cudaMemcpyHostToDevice));
+		calc_sizes(ctx, 1, dim_power_spectrum, capacity, sizeof(STORE_REAL), ctx.s_power_spectra);
+		ctx.tot_calculation_memory = ctx.s_power_spectra.memory_tot;
+		DM_CUDA(cudaMemcpy(ctx.dev_radial_lut_gpu, ram_radial_lut, ctx.s_radial_lut.memory_one, cudaMemcpyHostToDevice));
 		break;
 
 	case DIFFMICRO_MODE_TIMECORRELATION:
 	{
 		
 
-		int n[1] = { s_fft_time.dim };
+		int n[1] = { ctx.s_fft_time.dim };
 
 #if (CUFFT_TYPE == CUFFT_TYPE_FLOAT)
-		alloc_status_plan_time = cufftPlanMany(&tplan, 1, n,
-			NULL, 1, s_fft_time.dim,  //advanced data layout, NULL shuts it off
-			NULL, 1, s_fft_time.dim,  //advanced data layout, NULL shuts it off
-			CUFFT_C2C, useri.nthread_gpu);
-		//cufftExecC2C(tplan, dev_fft, dev_fft, CUFFT_FORWARD);
+		alloc_status_plan_time = cufftPlanMany(&ctx.cufft_tplan, 1, n,
+			NULL, 1, ctx.s_fft_time.dim,  //advanced data layout, NULL shuts it off
+			NULL, 1, ctx.s_fft_time.dim,  //advanced data layout, NULL shuts it off
+			CUFFT_C2C, ctx.ui.nthread_gpu);
+		//cufftExecC2C(ctx.cufft_tplan, dev_fft, dev_fft, CUFFT_FORWARD);
 #elif (CUFFT_TYPE == CUFFT_TYPE_DOUBLE)
-		alloc_status_plan_time = cufftPlanMany(&tplan, 1, n,
-			NULL, 1, s_fft_time.dim,  //advanced data layout, NULL shuts it off
-			NULL, 1, s_fft_time.dim,  //advanced data layout, NULL shuts it off
-			CUFFT_Z2Z, useri.nthread_gpu);
-		//cufftExecZ2Z(tplan, dev_fft, dev_fft, CUFFT_FORWARD);
+		alloc_status_plan_time = cufftPlanMany(&ctx.cufft_tplan, 1, n,
+			NULL, 1, ctx.s_fft_time.dim,  //advanced data layout, NULL shuts it off
+			NULL, 1, ctx.s_fft_time.dim,  //advanced data layout, NULL shuts it off
+			CUFFT_Z2Z, ctx.ui.nthread_gpu);
+		ctx.has_cufft_tplan = (CUFFT_SUCCESS == alloc_status_plan_time);
+		//cufftExecZ2Z(ctx.cufft_tplan, dev_fft, dev_fft, CUFFT_FORWARD);
 #else
 #error Unknown CUDA type selected
 #endif
@@ -581,14 +545,14 @@ int gpu_allocation(int flg_mode, INDEX &nimages, INDEX &dimy, INDEX &dimx, INDEX
 		
 	
 
-		alloc_status_im = cudaMalloc(&dev_images_gpu, s_time_series.memory_one * capacity);
-		alloc_status_fftime = cudaMalloc(&dev_fft_time_gpu, s_fft_time.memory_one * useri.nthread_gpu);
-		alloc_status_corr_g = cudaMalloc(&dev_corr_gpu, s_time_series.memory_one * useri.nthread_gpu);
-		alloc_status_pw = cudaMalloc(&dev_power_spectra_gpu, s_power_spectra.memory_one );
-		alloc_status_fft = cudaMalloc(&dev_fft_gpu, s_fft.memory_tot);
-		alloc_status_li = cudaMalloc(&dev_im_gpu, s_load_image.memory_tot);
-		alloc_status_rlut = cudaMalloc(&dev_radial_lut_gpu, s_radial_lut.memory_tot);
-		alloc_status_imsot = cudaMalloc(&dev_image_sot_gpu, s_fft_images.memory_one);
+		alloc_status_im = cudaMalloc(&ctx.dev_images_gpu, ctx.s_time_series.memory_one * capacity);
+		alloc_status_fftime = cudaMalloc(&ctx.dev_fft_time_gpu, ctx.s_fft_time.memory_one * ctx.ui.nthread_gpu);
+		alloc_status_corr_g = cudaMalloc(&ctx.dev_corr_gpu, ctx.s_time_series.memory_one * ctx.ui.nthread_gpu);
+		alloc_status_pw = cudaMalloc(&ctx.dev_power_spectra_gpu, ctx.s_power_spectra.memory_one );
+		alloc_status_fft = cudaMalloc(&ctx.dev_fft_gpu, ctx.s_fft.memory_tot);
+		alloc_status_li = cudaMalloc(&ctx.dev_im_gpu, ctx.s_load_image.memory_tot);
+		alloc_status_rlut = cudaMalloc(&ctx.dev_radial_lut_gpu, ctx.s_radial_lut.memory_tot);
+		alloc_status_imsot = cudaMalloc(&ctx.dev_image_sot_gpu, ctx.s_fft_images.memory_one);
 
 
 		
@@ -606,43 +570,44 @@ int gpu_allocation(int flg_mode, INDEX &nimages, INDEX &dimy, INDEX &dimx, INDEX
 			capacity_d = std::floor(capacity_d * 0.95);
 			capacity = (INDEX)(capacity_d);
 			if (0 == capacity) break; // even one time series does not fit (the loop never ended before)
-			if (CUFFT_SUCCESS == alloc_status_plan) cufftDestroy(tplan);
-			if (cudaSuccess == alloc_status_pw) cudaFree(dev_power_spectra_gpu);
-			if (cudaSuccess == alloc_status_im) cudaFree(dev_images_gpu);
-			if (cudaSuccess == alloc_status_li) cudaFree(dev_im_gpu);
-			if (cudaSuccess == alloc_status_fft) cudaFree(dev_fft_gpu);
-			if (cudaSuccess == alloc_status_rlut) cudaFree(dev_radial_lut_gpu);
-			if (cudaSuccess == alloc_status_imsot) cudaFree(dev_image_sot_gpu);
-			if (cudaSuccess == alloc_status_fftime) cudaFree(dev_fft_time_gpu);
-			if (cudaSuccess == alloc_status_corr_g) cudaFree(dev_corr_gpu);
+			if (CUFFT_SUCCESS == alloc_status_plan) { cufftDestroy(ctx.cufft_tplan); ctx.has_cufft_tplan = false; }
+			if (cudaSuccess == alloc_status_pw) cudaFree(ctx.dev_power_spectra_gpu);
+			if (cudaSuccess == alloc_status_im) cudaFree(ctx.dev_images_gpu);
+			if (cudaSuccess == alloc_status_li) cudaFree(ctx.dev_im_gpu);
+			if (cudaSuccess == alloc_status_fft) cudaFree(ctx.dev_fft_gpu);
+			if (cudaSuccess == alloc_status_rlut) cudaFree(ctx.dev_radial_lut_gpu);
+			if (cudaSuccess == alloc_status_imsot) cudaFree(ctx.dev_image_sot_gpu);
+			if (cudaSuccess == alloc_status_fftime) cudaFree(ctx.dev_fft_time_gpu);
+			if (cudaSuccess == alloc_status_corr_g) cudaFree(ctx.dev_corr_gpu);
 
 			//----------------------------------------------------------
 			// CUFFT initialization
 #if (CUFFT_TYPE == CUFFT_TYPE_FLOAT)
-			alloc_status_plan_time = cufftPlanMany(&tplan, 1, n,
-				NULL, 1, s_fft_time.dim,  //advanced data layout, NULL shuts it off
-				NULL, 1, s_fft_time.dim,  //advanced data layout, NULL shuts it off
-				CUFFT_C2C, useri.nthread_gpu);
-			//cufftExecC2C(tplan, dev_fft, dev_fft, CUFFT_FORWARD);
+			alloc_status_plan_time = cufftPlanMany(&ctx.cufft_tplan, 1, n,
+				NULL, 1, ctx.s_fft_time.dim,  //advanced data layout, NULL shuts it off
+				NULL, 1, ctx.s_fft_time.dim,  //advanced data layout, NULL shuts it off
+				CUFFT_C2C, ctx.ui.nthread_gpu);
+			//cufftExecC2C(ctx.cufft_tplan, dev_fft, dev_fft, CUFFT_FORWARD);
 #elif (CUFFT_TYPE == CUFFT_TYPE_DOUBLE)
-			alloc_status_plan_time = cufftPlanMany(&tplan, 1, n,
-				NULL, 1, s_fft_time.dim,  //advanced data layout, NULL shuts it off
-				NULL, 1, s_fft_time.dim,  //advanced data layout, NULL shuts it off
-				CUFFT_Z2Z, useri.nthread_gpu);
-			//cufftExecZ2Z(tplan, dev_fft, dev_fft, CUFFT_FORWARD);
+			alloc_status_plan_time = cufftPlanMany(&ctx.cufft_tplan, 1, n,
+				NULL, 1, ctx.s_fft_time.dim,  //advanced data layout, NULL shuts it off
+				NULL, 1, ctx.s_fft_time.dim,  //advanced data layout, NULL shuts it off
+				CUFFT_Z2Z, ctx.ui.nthread_gpu);
+		ctx.has_cufft_tplan = (CUFFT_SUCCESS == alloc_status_plan_time);
+			//cufftExecZ2Z(ctx.cufft_tplan, dev_fft, dev_fft, CUFFT_FORWARD);
 #else
 #error Unknown CUDA type selected
 #endif
 			DM_CUDA(cudaDeviceSynchronize());
 
-			alloc_status_im = cudaMalloc(&dev_images_gpu, s_time_series.memory_one * capacity);
-			alloc_status_corr_g = cudaMalloc(&dev_corr_gpu, s_time_series.memory_one * useri.nthread_gpu);
-			alloc_status_fftime = cudaMalloc(&dev_fft_time_gpu, s_fft_time.memory_one * useri.nthread_gpu);
-			alloc_status_pw = cudaMalloc(&dev_power_spectra_gpu, s_power_spectra.memory_one );
-			alloc_status_fft = cudaMalloc(&dev_fft_gpu, s_fft.memory_tot);
-			alloc_status_li = cudaMalloc(&dev_im_gpu, s_load_image.memory_tot);
-			alloc_status_rlut = cudaMalloc(&dev_radial_lut_gpu, s_radial_lut.memory_tot);
-			alloc_status_imsot = cudaMalloc(&dev_image_sot_gpu, s_fft_images.memory_one);
+			alloc_status_im = cudaMalloc(&ctx.dev_images_gpu, ctx.s_time_series.memory_one * capacity);
+			alloc_status_corr_g = cudaMalloc(&ctx.dev_corr_gpu, ctx.s_time_series.memory_one * ctx.ui.nthread_gpu);
+			alloc_status_fftime = cudaMalloc(&ctx.dev_fft_time_gpu, ctx.s_fft_time.memory_one * ctx.ui.nthread_gpu);
+			alloc_status_pw = cudaMalloc(&ctx.dev_power_spectra_gpu, ctx.s_power_spectra.memory_one );
+			alloc_status_fft = cudaMalloc(&ctx.dev_fft_gpu, ctx.s_fft.memory_tot);
+			alloc_status_li = cudaMalloc(&ctx.dev_im_gpu, ctx.s_load_image.memory_tot);
+			alloc_status_rlut = cudaMalloc(&ctx.dev_radial_lut_gpu, ctx.s_radial_lut.memory_tot);
+			alloc_status_imsot = cudaMalloc(&ctx.dev_image_sot_gpu, ctx.s_fft_images.memory_one);
 			
 			
 
@@ -658,9 +623,9 @@ int gpu_allocation(int flg_mode, INDEX &nimages, INDEX &dimy, INDEX &dimx, INDEX
 		// this fact is purely experimental and I cannot explain why it happens!!!
 				// CUFFT initialization
 //#if (CUFFT_TYPE == CUFFT_TYPE_FLOAT)
-//		cufftExecC2C(plan, dev_fft, dev_fft, CUFFT_FORWARD);
+//		cufftExecC2C(ctx.cufft_plan, dev_fft, dev_fft, CUFFT_FORWARD);
 //#elif (CUFFT_TYPE == CUFFT_TYPE_DOUBLE)
-//		cufftExecZ2Z(plan, dev_fft_gpu, dev_fft_gpu, CUFFT_FORWARD);
+//		cufftExecZ2Z(ctx.cufft_plan, ctx.dev_fft_gpu, ctx.dev_fft_gpu, CUFFT_FORWARD);
 //#else
 //#error Unknown CUDA type selected
 //#endif
@@ -671,7 +636,7 @@ int gpu_allocation(int flg_mode, INDEX &nimages, INDEX &dimy, INDEX &dimx, INDEX
 		//----------------------------------------------------------
 		if (0 == capacity)
 		{
-			std::cerr << "not enough video card memory for this task (allocation failed down to 0 time series)" << std::endl;
+			ctx.err() << "not enough video card memory for this task (allocation failed down to 0 time series)" << std::endl;
 			return 1;
 		}
 		cufft_check_call((cufftResult)(alloc_status_plan_time), "cufftPlanMany", __FILE__, __LINE__);
@@ -680,208 +645,161 @@ int gpu_allocation(int flg_mode, INDEX &nimages, INDEX &dimy, INDEX &dimx, INDEX
 		// (it was printed here as "Error: out of memory" and the run went on)
 		(void)(cudaGetLastError());
 
-		//calc_sizes(1, dim_power_spectrum, capacity, sizeof(CUFFT_COMPLEX), s_fft_images);
-		//calc_sizes(1, dim_power_spectrum, capacity, sizeof(STORE_REAL), s_power_spectra);
+		//calc_sizes(ctx, 1, dim_power_spectrum, capacity, sizeof(CUFFT_COMPLEX), ctx.s_fft_images);
+		//calc_sizes(ctx, 1, dim_power_spectrum, capacity, sizeof(STORE_REAL), ctx.s_power_spectra);
 
 		// CUFFT initialization
 #if (CUFFT_TYPE == CUFFT_TYPE_FLOAT)
-		DM_CUFFT(cufftExecC2C(plan, dev_fft, dev_fft, CUFFT_FORWARD));
+		DM_CUFFT(cufftExecC2C(ctx.cufft_plan, dev_fft, dev_fft, CUFFT_FORWARD));
 #elif (CUFFT_TYPE == CUFFT_TYPE_DOUBLE)
-		DM_CUFFT(cufftExecZ2Z(plan, dev_fft_gpu, dev_fft_gpu, CUFFT_FORWARD));
+		DM_CUFFT(cufftExecZ2Z(ctx.cufft_plan, ctx.dev_fft_gpu, ctx.dev_fft_gpu, CUFFT_FORWARD));
 #else
 #error Unknown CUDA type selected
 #endif
 		DM_CUDA(cudaDeviceSynchronize());
 
-		calc_sizes(1, nimages, capacity, sizeof(CUFFT_COMPLEX), s_time_series);
+		calc_sizes(ctx, 1, nimages, capacity, sizeof(CUFFT_COMPLEX), ctx.s_time_series);
 
-		tot_memory_fft_images = s_time_series.memory_tot;
+		ctx.tot_memory_fft_images = ctx.s_time_series.memory_tot;
 		
-		calc_sizes(1, dimtimeseries_zeropadding, useri.nthread_gpu, sizeof(CUFFT_COMPLEX), s_fft_time);
-		tot_calculation_memory = s_fft_time.memory_tot;
+		calc_sizes(ctx, 1, dimtimeseries_zeropadding, ctx.ui.nthread_gpu, sizeof(CUFFT_COMPLEX), ctx.s_fft_time);
+		ctx.tot_calculation_memory = ctx.s_fft_time.memory_tot;
 
-		DM_CUDA(cudaMemcpy(dev_radial_lut_gpu, ram_radial_lut, s_radial_lut.memory_one, cudaMemcpyHostToDevice));
+		DM_CUDA(cudaMemcpy(ctx.dev_radial_lut_gpu, ram_radial_lut, ctx.s_radial_lut.memory_one, cudaMemcpyHostToDevice));
 
-		dev_images_cpu = new FFTW_COMPLEX[s_time_series.dim * capacity];
-		dev_image_sot_cpu = new FFTW_COMPLEX[s_fft_images.dim];
-		dev_power_spectra_cpu = new FFTW_REAL[s_power_spectra.dim];
+		ctx.dev_images_cpu = new FFTW_COMPLEX[ctx.s_time_series.dim * capacity];
+		ctx.dev_image_sot_cpu = new FFTW_COMPLEX[ctx.s_fft_images.dim];
+		ctx.dev_power_spectra_cpu = new FFTW_REAL[ctx.s_power_spectra.dim];
 
 		break;
 	}
 	default:
 		break;
 	}
-	/*dev_radial_lut_gpu = new unsigned int[s_radial_lut.dim];
-	for (i = 0; i < s_radial_lut.dim; ++i)
-		dev_radial_lut_gpu[i] = ram_radial_lut[i];*/
+	/*ctx.dev_radial_lut_gpu = new unsigned int[ctx.s_radial_lut.dim];
+	for (i = 0; i < ctx.s_radial_lut.dim; ++i)
+		ctx.dev_radial_lut_gpu[i] = ram_radial_lut[i];*/
 
-	n_capacity = capacity;
+	ctx.n_capacity = capacity;
 	
 
 	if(capacity == 0)	return 1;
 	return 0;
 }
 
-void gpu_free_pointers()
+void gpu_free_pointers(dm_context &ctx)
 {
 	
-	if(NULL != dev_im_gpu)
+	if(NULL != ctx.dev_im_gpu)
 		{
-			cudaFree(dev_im_gpu);
-			dev_im_gpu = NULL;
+			cudaFree(ctx.dev_im_gpu);
+			ctx.dev_im_gpu = NULL;
 		}
-	if(NULL != dev_fft_gpu)
+	if(NULL != ctx.dev_fft_gpu)
 		{
-			cudaFree(dev_fft_gpu);
-			dev_fft_gpu = NULL;
+			cudaFree(ctx.dev_fft_gpu);
+			ctx.dev_fft_gpu = NULL;
 		}
-	if(NULL != dev_images_gpu)
+	if(NULL != ctx.dev_images_gpu)
 		{
-			cudaFree(dev_images_gpu);
-			dev_images_gpu = NULL;
+			cudaFree(ctx.dev_images_gpu);
+			ctx.dev_images_gpu = NULL;
 		}
-	if(NULL != dev_power_spectra_gpu )
+	if(NULL != ctx.dev_power_spectra_gpu )
 		{
-			cudaFree(dev_power_spectra_gpu);
-			dev_power_spectra_gpu = NULL;
+			cudaFree(ctx.dev_power_spectra_gpu);
+			ctx.dev_power_spectra_gpu = NULL;
 		}
-	if (NULL != dev_radial_lut_gpu)
+	if (NULL != ctx.dev_radial_lut_gpu)
 	{
-		cudaFree(dev_radial_lut_gpu);
-		dev_radial_lut_gpu = NULL;
+		cudaFree(ctx.dev_radial_lut_gpu);
+		ctx.dev_radial_lut_gpu = NULL;
 	}
 
-	if (NULL != dev_fft_time_gpu)
+	if (NULL != ctx.dev_fft_time_gpu)
 	{
-		cudaFree(dev_fft_time_gpu);
-		dev_fft_time_gpu = NULL;
+		cudaFree(ctx.dev_fft_time_gpu);
+		ctx.dev_fft_time_gpu = NULL;
 	}
 
-	if (NULL != dev_corr_gpu)
+	if (NULL != ctx.dev_corr_gpu)
 	{
-		cudaFree(dev_corr_gpu);
-		dev_corr_gpu = NULL;
+		cudaFree(ctx.dev_corr_gpu);
+		ctx.dev_corr_gpu = NULL;
 	}
 
-	if (NULL != dev_image_sot_gpu)
+	if (NULL != ctx.dev_image_sot_gpu)
 	{
-		cudaFree(dev_image_sot_gpu);
-		dev_image_sot_gpu = NULL;
+		cudaFree(ctx.dev_image_sot_gpu);
+		ctx.dev_image_sot_gpu = NULL;
 	}
 
-	if (NULL != dev_image_sot_cpu)
+	if (NULL != ctx.dev_image_sot_cpu)
 	{
-		delete[] dev_image_sot_cpu;
-		dev_image_sot_cpu = NULL;
+		delete[] ctx.dev_image_sot_cpu;
+		ctx.dev_image_sot_cpu = NULL;
 	}
 
-	if (NULL != dev_images_cpu)
+	if (NULL != ctx.dev_images_cpu)
 	{
-		delete [] dev_images_cpu;
-		dev_images_cpu = NULL;
+		delete [] ctx.dev_images_cpu;
+		ctx.dev_images_cpu = NULL;
 	}
 
-	if (NULL != dev_power_spectra_cpu)
+	if (NULL != ctx.dev_power_spectra_cpu)
 	{
-		delete[] dev_power_spectra_cpu;
-		dev_power_spectra_cpu = NULL;
+		delete[] ctx.dev_power_spectra_cpu;
+		ctx.dev_power_spectra_cpu = NULL;
 	}
 
 }
 
-void gpu_deallocation()
+void gpu_deallocation(dm_context &ctx)
 {
-	gpu_free_pointers();
-	cufftDestroy(plan);
-	cufftDestroy(tplan);
+	gpu_free_pointers(ctx);
+	if (ctx.has_cufft_plan) cufftDestroy(ctx.cufft_plan);
+	if (ctx.has_cufft_tplan) cufftDestroy(ctx.cufft_tplan);
+	ctx.has_cufft_plan = false;
+	ctx.has_cufft_tplan = false;
 }
 
 
-int image_to_dev_gpu(SIGNED_INDEX ind_fifo, STORE_REAL &mean, unsigned short *im, bool flg_debug)
+int image_to_dev_gpu(dm_context &ctx, SIGNED_INDEX ind_fifo, STORE_REAL &mean, unsigned short *im, bool flg_debug)
 {
 	CUFFT_COMPLEX* dev_store_ptr;
 
 	// selecting the correct memory area
 	if (0 > ind_fifo)
-		dev_store_ptr = dev_image_sot_gpu;
+		dev_store_ptr = ctx.dev_image_sot_gpu;
 	else
-		dev_store_ptr = &(dev_images_gpu[ind_fifo * s_fft_images.dim]);
+		dev_store_ptr = &(ctx.dev_images_gpu[ind_fifo * ctx.s_fft_images.dim]);
 
-#ifdef DIFFMICRO_WITH_OPENCV_GUI
-	if (true == flg_debug)
-	{
-		double *img[2];
-		if (NULL == image_l) image_l = new double[s_load_image.dim];
-		if ((NULL == module_fft) && (NULL == phase_fft) && (NULL == tmp_display_i16) && (NULL == tmp_display_cpx))
-		{
-			module_fft = new double[s_load_image.dim];
-			phase_fft = new double[s_load_image.dim];
-			img[0] = module_fft; img[1] = phase_fft;
-			tmp_display_i16 = new std::uint16_t[s_load_image.dim];
-			tmp_display_cpx = new CUFFT_COMPLEX[s_load_image.dim];
-		}
-		if ((NULL == fft_window) && (NULL == image_window))
-		{
-			bool flg_colormap = true;
-			fft_window = new_figure(s_load_image.dimx, s_load_image.dimy, 2, img);
-			image_window = new_figure(s_load_image.dimx, s_load_image.dimy, image_l);
-			fft_window->control[ID_BUTTON_COLORMAP]->set_value(&flg_colormap);
-			fft_window->colormap = cv::COLORMAP_HSV;
-		}
-	}
-#endif
-
-	INDEX i;
 	int ret = 0;
 	CUFFT_REAL mean_tmp;
 
 	// memory copy from RAM to video card
-	time_from_host_to_device.start();
-	DM_CUDA(cudaMemcpy( dev_im_gpu, im, s_load_image.memory_one, cudaMemcpyHostToDevice));
-	time_from_host_to_device.stop();
+	ctx.time_from_host_to_device.start();
+	DM_CUDA(cudaMemcpy( ctx.dev_im_gpu, im, ctx.s_load_image.memory_one, cudaMemcpyHostToDevice));
+	ctx.time_from_host_to_device.stop();
 
-	
-
-#ifdef DIFFMICRO_WITH_OPENCV_GUI
-	if (true == flg_debug)
-	{
-		DM_CUDA(cudaMemcpy(tmp_display_i16, dev_im_gpu, s_load_image.memory_one, cudaMemcpyDeviceToHost));
-		for (i = 0; i < s_load_image.dim; ++i) image_l[i] = (double)(tmp_display_i16[i]);
-		image_window->show();
-		waitkeyboard();
-	}
-#endif
-
- time_fft_norm.start();
-
-
+	ctx.time_fft_norm.start();
 
 	// from image to complex matrix, scaled by g = 1/(sqrt(Npix) * 65536) as in image_to_dev_cpu:
 	// 1/sqrt(Npix) makes the FFT unitary, 1/65536 = 2^-16 (exact) maps 16-bit counts into [0,1)
-	short_to_real_with_gain<<<s_load_image.cexe.nbk, s_load_image.cexe.nth>>>
-		                      (s_load_image.dim ,dev_im_gpu, (CUFFT_REAL)(one_over_fft_norm / 65536.), dev_fft_gpu);
+	short_to_real_with_gain<<<ctx.s_load_image.cexe.nbk, ctx.s_load_image.cexe.nth>>>
+		                      (ctx.s_load_image.dim ,ctx.dev_im_gpu, (CUFFT_REAL)(ctx.one_over_fft_norm / 65536.), ctx.dev_fft_gpu);
 	DM_CUDA_LAUNCH("short_to_real_with_gain");
 	DM_CUDA(cudaDeviceSynchronize());
-#ifdef DIFFMICRO_WITH_OPENCV_GUI
-	if (true == flg_debug)
-	{
-		DM_CUDA(cudaMemcpy(tmp_display_cpx, dev_fft_gpu, s_fft.memory_one, cudaMemcpyDeviceToHost));
-		for (i = 0; i < s_load_image.dim; ++i)	image_l[i] = tmp_display_cpx[i].x;
-		complex_to_module_phase(s_load_image.dim, tmp_display_cpx, module_fft, phase_fft);
-		image_window->show();
-		fft_window->show();
-		waitkeyboard();
-	}
-#endif
+
 
 
 
 	// FFT execution
 	#if (CUFFT_TYPE == CUFFT_TYPE_FLOAT)
-	 DM_CUFFT(cufftExecC2C(plan, dev_fft, dev_fft, CUFFT_FORWARD));
-//		cufftExecC2C(plan, dev_fft, dev_fft, CUFFT_FORWARD);
+	 DM_CUFFT(cufftExecC2C(ctx.cufft_plan, dev_fft, dev_fft, CUFFT_FORWARD));
+//		cufftExecC2C(ctx.cufft_plan, dev_fft, dev_fft, CUFFT_FORWARD);
 	#elif (CUFFT_TYPE == CUFFT_TYPE_DOUBLE)
-	 DM_CUFFT(cufftExecZ2Z(plan, dev_fft_gpu, dev_fft_gpu, CUFFT_FORWARD));
+	 DM_CUFFT(cufftExecZ2Z(ctx.cufft_plan, ctx.dev_fft_gpu, ctx.dev_fft_gpu, CUFFT_FORWARD));
 	#else
 		#error Unknown CUDA type selected
 	#endif
@@ -894,7 +812,7 @@ int image_to_dev_gpu(SIGNED_INDEX ind_fifo, STORE_REAL &mean, unsigned short *im
 	// normalization (same arithmetic as image_to_dev_cpu): the reported mean is the DC term of the
 	// scaled transform, DC = S*g = sqrt(Npix)*<I>/65536 (S = pixel sum, <I> = S/Npix); the stored
 	// coefficients are FFT(g*I)/DC = FFT(I)/S. Null image (DC < 1e-15): mean 1, coefficients FFT(g*I).
-	DM_CUDA(cudaMemcpy( &mean_tmp, dev_fft_gpu, sizeof(CUFFT_REAL), cudaMemcpyDeviceToHost));
+	DM_CUDA(cudaMemcpy( &mean_tmp, ctx.dev_fft_gpu, sizeof(CUFFT_REAL), cudaMemcpyDeviceToHost));
 
 	mean = mean_tmp;
 	if(mean < 0.000000000000001)
@@ -908,68 +826,34 @@ int image_to_dev_gpu(SIGNED_INDEX ind_fifo, STORE_REAL &mean, unsigned short *im
 	mean_tmp =	(CUFFT_REAL)(1./mean_tmp);
 	
 	//mean_tmp = 1.0;
-	//gain_complex<<<s_fft_images.cexe.nbk, s_fft_images.cexe.nth>>>(mean_tmp,s_fft_images.dim, dev_fft, dev_store_ptr);
-	gain_complex_lut<<<s_fft_images.cexe.nbk, s_fft_images.cexe.nth >>>
-		(mean_tmp, s_fft_images.dim, dev_radial_lut_gpu, dev_fft_gpu, dev_store_ptr);
+	//gain_complex<<<ctx.s_fft_images.cexe.nbk, ctx.s_fft_images.cexe.nth>>>(mean_tmp,ctx.s_fft_images.dim, dev_fft, dev_store_ptr);
+	gain_complex_lut<<<ctx.s_fft_images.cexe.nbk, ctx.s_fft_images.cexe.nth >>>
+		(mean_tmp, ctx.s_fft_images.dim, ctx.dev_radial_lut_gpu, ctx.dev_fft_gpu, dev_store_ptr);
 	DM_CUDA_LAUNCH("gain_complex_lut");
 	DM_CUDA(cudaDeviceSynchronize());
-	time_fft_norm.stop();
+	ctx.time_fft_norm.stop();
 
 	
 
-#ifdef DIFFMICRO_WITH_OPENCV_GUI
-	if (true == flg_debug)
-	{
-		DM_CUDA(cudaMemcpy(tmp_display_cpx, dev_fft_gpu, s_fft.memory_one, cudaMemcpyDeviceToHost));
-		complex_to_module_phase(s_load_image.dim, tmp_display_cpx, module_fft, phase_fft);
-		module_fft[0] = 0.0;
-		image_window->show();
-		fft_window->show();
-		waitkeyboard(5);
 
-		DM_CUDA(cudaMemcpy(tmp_display_cpx, dev_store_ptr, s_fft_images.memory_one, cudaMemcpyDeviceToHost));
-		memset(module_fft, 0, s_fft.dim * sizeof(double));
-		memset(phase_fft, 0, s_fft.dim * sizeof(double));
-		for (i = 0; i < s_fft_images.dim; ++i)
-		{
-			module_fft[ram_radial_lut[i]] = sqrt(tmp_display_cpx[i].x*tmp_display_cpx[i].x + tmp_display_cpx[i].y*tmp_display_cpx[i].y);
-			phase_fft[ram_radial_lut[i]] = atan2(tmp_display_cpx[i].y, tmp_display_cpx[i].x);
-			module_fft[ram_radial_lut[i]] = tmp_display_cpx[i].x;
-		}
-		/*
-		for (i = 0; i < s_fft_images.dim; ++i)
-		{
-			module_fft[ram_radial_lut[i]] = i+0.1;
-			phase_fft[ram_radial_lut[i]] = 0;
-		}
-		DM_CUDA(cudaMemcpy(ram_radial_lut, dev_radial_lut, s_fft_images.dim*sizeof(unsigned int), cudaMemcpyDeviceToHost));
-		for (i = 0; i < s_fft_images.dim; ++i)
-		{
-			module_fft[ram_radial_lut[i]] -= i;
-	//		phase_fft[ram_radial_lut[i]] = i;
-		}*/
-		fft_window->show();
-		waitkeyboard(5);
-	}
-#endif
 
-	++n_computed_fft;
+	++ctx.n_computed_fft;
 
 	
 
 	return ret;
 }
 
-void copy_power_spectra_from_dev_gpu(STORE_REAL *power_spectrum_r)
+void copy_power_spectra_from_dev_gpu(dm_context &ctx, STORE_REAL *power_spectrum_r)
 {
-	DM_CUDA(cudaMemcpy(power_spectrum_r, dev_power_spectra_gpu, s_power_spectra.memory_tot, cudaMemcpyDeviceToHost));
+	DM_CUDA(cudaMemcpy(power_spectrum_r, ctx.dev_power_spectra_gpu, ctx.s_power_spectra.memory_tot, cudaMemcpyDeviceToHost));
 }
 
 
-void diff_power_spectrum_to_avg_gpu_gpu(CUFFT_REAL coef1, CUFFT_REAL coef2, INDEX j, INDEX ind_dist)
+void diff_power_spectrum_to_avg_gpu_gpu(dm_context &ctx, CUFFT_REAL coef1, CUFFT_REAL coef2, INDEX j, INDEX ind_dist)
 {
-	diff_power_spectrum_to_avg_gpu << <s_power_spectra.cexe.nbk, s_power_spectra.cexe.nth >> >
-		(s_power_spectra.dim, &(dev_images_gpu[j * s_fft_images.dim]), dev_image_sot_gpu, coef1, coef2, &(dev_power_spectra_gpu[ind_dist * s_power_spectra.dim]));
+	diff_power_spectrum_to_avg_gpu << <ctx.s_power_spectra.cexe.nbk, ctx.s_power_spectra.cexe.nth >> >
+		(ctx.s_power_spectra.dim, &(ctx.dev_images_gpu[j * ctx.s_fft_images.dim]), ctx.dev_image_sot_gpu, coef1, coef2, &(ctx.dev_power_spectra_gpu[ind_dist * ctx.s_power_spectra.dim]));
 	DM_CUDA_LAUNCH("diff_power_spectrum_to_avg_gpu");
 
 	//sync
@@ -1006,7 +890,7 @@ __global__ void updateramp_copy_batch_gpu(INDEX dim, INDEX dim_t, INDEX dimfft, 
 	}
 }
 
-void timeseriesanalysis_gpu(INDEX dimtimeseries, INDEX dim_t, CUFFT_COMPLEX* tseries, INDEX dimfft, CUFFT_COMPLEX* fft_memory, cufftHandle* tplan, CUFFT_REAL* corr_memory, cuda_exec mycuda_dim_t, cuda_exec mycuda_dim, cuda_exec mycuda_dim_dim_t)
+void timeseriesanalysis_gpu(dm_context &ctx, INDEX dimtimeseries, INDEX dim_t, CUFFT_COMPLEX* tseries, INDEX dimfft, CUFFT_COMPLEX* fft_memory, cufftHandle* tplan, CUFFT_REAL* corr_memory, cuda_exec mycuda_dim_t, cuda_exec mycuda_dim, cuda_exec mycuda_dim_dim_t)
 {
 	INDEX i;
 
@@ -1014,8 +898,8 @@ void timeseriesanalysis_gpu(INDEX dimtimeseries, INDEX dim_t, CUFFT_COMPLEX* tse
 	cuda_exec mycuda_dim_p;
 	cuda_exec mycuda_dim_dim_p;
 
-	calc_cuda_exec(dimfft, deviceProp.maxThreadsPerBlock, &mycuda_dim_p);
-	calc_cuda_exec(dimfft* dim_t, deviceProp.maxThreadsPerBlock, &mycuda_dim_dim_p);
+	calc_cuda_exec(dimfft, ctx.device_prop.maxThreadsPerBlock, &mycuda_dim_p);
+	calc_cuda_exec(dimfft* dim_t, ctx.device_prop.maxThreadsPerBlock, &mycuda_dim_dim_p);
 
 	
 
@@ -1041,11 +925,11 @@ void timeseriesanalysis_gpu(INDEX dimtimeseries, INDEX dim_t, CUFFT_COMPLEX* tse
 
 	DM_CUDA(cudaDeviceSynchronize());
 
-	//std::cout << cudaGetLastError() << std::endl;
+	//ctx.out() << cudaGetLastError() << std::endl;
 	{
 		// one launch instead of dim_t synchronized launches
 		cuda_exec ex;
-		calc_cuda_exec(dimtimeseries * dim_t, deviceProp.maxThreadsPerBlock, &ex);
+		calc_cuda_exec(dimtimeseries * dim_t, ctx.device_prop.maxThreadsPerBlock, &ex);
 		gaincomplex_strided_batch_gpu << <ex.nbk, ex.nth >> > (dimtimeseries, dim_t, tseries, (FFTW_REAL)(1. / std::sqrt((FFTW_REAL)(dimfft))), dimfft, fft_memory);
 		DM_CUDA_LAUNCH("gaincomplex_strided_batch_gpu");
 	}
@@ -1053,7 +937,7 @@ void timeseriesanalysis_gpu(INDEX dimtimeseries, INDEX dim_t, CUFFT_COMPLEX* tse
 		// FFT execution
 		#if (CUFFT_TYPE == CUFFT_TYPE_FLOAT)
 				DM_CUFFT(cufftExecC2C(tplan[0], fft_memory, fft_memory, CUFFT_FORWARD));
-				//		cufftExecC2C(plan, dev_fft, dev_fft, CUFFT_FORWARD);
+				//		cufftExecC2C(ctx.cufft_plan, dev_fft, dev_fft, CUFFT_FORWARD);
 		#elif (CUFFT_TYPE == CUFFT_TYPE_DOUBLE)
 				DM_CUFFT(cufftExecZ2Z(tplan[0], fft_memory, fft_memory, CUFFT_FORWARD));
 		#else
@@ -1061,7 +945,7 @@ void timeseriesanalysis_gpu(INDEX dimtimeseries, INDEX dim_t, CUFFT_COMPLEX* tse
 		#endif
 
 		DM_CUDA(cudaDeviceSynchronize());
-		//std::cout << cudaGetLastError() << std::endl;
+		//ctx.out() << cudaGetLastError() << std::endl;
 
 
 		//fftw_execute(tplan[0]);
@@ -1071,7 +955,7 @@ void timeseriesanalysis_gpu(INDEX dimtimeseries, INDEX dim_t, CUFFT_COMPLEX* tse
 		complexabs2_gpu << <mycuda_dim_dim_p.nbk, mycuda_dim_dim_p.nth >> > (dimfft * dim_t, fft_memory, fft_memory);
 		DM_CUDA_LAUNCH("complexabs2_gpu");
 		DM_CUDA(cudaDeviceSynchronize());
-		//std::cout << cudaGetLastError() << std::endl;
+		//ctx.out() << cudaGetLastError() << std::endl;
 		// FFT execution. Given the conditions
 		// - we are only interested in the real part
 		// - we start from a real function generated by the absolute value
@@ -1079,7 +963,7 @@ void timeseriesanalysis_gpu(INDEX dimtimeseries, INDEX dim_t, CUFFT_COMPLEX* tse
 
 		#if (CUFFT_TYPE == CUFFT_TYPE_FLOAT)
 				DM_CUFFT(cufftExecC2C(tplan[0], fft_memory, fft_memory, CUFFT_FORWARD));
-				//		cufftExecC2C(plan, dev_fft, dev_fft, CUFFT_FORWARD);
+				//		cufftExecC2C(ctx.cufft_plan, dev_fft, dev_fft, CUFFT_FORWARD);
 		#elif (CUFFT_TYPE == CUFFT_TYPE_DOUBLE)
 				DM_CUFFT(cufftExecZ2Z(tplan[0], fft_memory, fft_memory, CUFFT_FORWARD));
 		#else
@@ -1087,11 +971,11 @@ void timeseriesanalysis_gpu(INDEX dimtimeseries, INDEX dim_t, CUFFT_COMPLEX* tse
 		#endif
 
 		DM_CUDA(cudaDeviceSynchronize());
-		//std::cout << cudaGetLastError() << std::endl;
+		//ctx.out() << cudaGetLastError() << std::endl;
 	{
 		// one fused launch instead of 2*dim_t synchronized launches
 		cuda_exec ex;
-		calc_cuda_exec(dimtimeseries * dim_t, deviceProp.maxThreadsPerBlock, &ex);
+		calc_cuda_exec(dimtimeseries * dim_t, ctx.device_prop.maxThreadsPerBlock, &ex);
 		updateramp_copy_batch_gpu << <ex.nbk, ex.nth >> > (dimtimeseries, dim_t, dimfft, fft_memory, corr_memory, tseries);
 		DM_CUDA_LAUNCH("updateramp_copy_batch_gpu");
 		DM_CUDA(cudaDeviceSynchronize());

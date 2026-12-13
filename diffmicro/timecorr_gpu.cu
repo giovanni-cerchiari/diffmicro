@@ -55,10 +55,10 @@ with c(m) the autocorrelation, computed as the FFT of |FFT(x zero padded)|^2 div
 #include <iostream>
 
 #define TC_CUDA(call) do { cudaError_t e_ = (call); if (cudaSuccess != e_) { \
-	std::cerr << "CUDA error \"" << cudaGetErrorString(e_) << "\" at " << __FILE__ << ":" << __LINE__ << std::endl; \
+	ctx.err() << "CUDA error \"" << cudaGetErrorString(e_) << "\" at " << __FILE__ << ":" << __LINE__ << std::endl; \
 	return false; } } while (0)
 #define TC_CUFFT(call) do { cufftResult r_ = (call); if (CUFFT_SUCCESS != r_) { \
-	std::cerr << "cuFFT error " << (int)r_ << " at " << __FILE__ << ":" << __LINE__ << std::endl; \
+	ctx.err() << "cuFFT error " << (int)r_ << " at " << __FILE__ << ":" << __LINE__ << std::endl; \
 	return false; } } while (0)
 
 bool timecorr_gpu_pipeline_enabled()
@@ -263,7 +263,7 @@ struct joining_thread
 };
 
 /*! Decodes images [first, first+count) into dst with nworkers threads. Sets *err on failure. */
-void decode_batch(const std::vector<std::string>* files, size_t first, size_t count, unsigned short* dst,
+void decode_batch(dm_context* pctx, const std::vector<std::string>* files, size_t first, size_t count, unsigned short* dst,
 	size_t npix, INDEX dimy, INDEX dimx, int nworkers, std::atomic<int>* err)
 {
 	std::atomic<size_t> next(0);
@@ -273,9 +273,9 @@ void decode_batch(const std::vector<std::string>* files, size_t first, size_t co
 		{
 			std::string fn = (*files)[first + k];
 			INDEX ly = 0, lx = 0;
-			if (!load_image(fn, ly, lx, true, dst + k * npix, false) || ly != dimy || lx != dimx)
+			if (!load_image(pctx->image_ref, pctx->err(), fn, ly, lx, true, dst + k * npix) || ly != dimy || lx != dimx)
 			{
-				std::cerr << "error: cannot read image " << fn << " or its size differs from the first image" << std::endl;
+				pctx->err() << "error: cannot read image " << fn << " or its size differs from the first image" << std::endl;
 				err->store(1);
 			}
 		}
@@ -364,13 +364,13 @@ struct tc_resources
 
 /*! Sparse form of the CPU angular integrator (see angular_avg.cpp, power_spectrum_to_azhavg):
 for each ring r the list of (quarter pixel, weight) in increasing quarter-pixel order. */
-bool build_azh_map(INDEX dimy, INDEX dimx, INDEX nfreq, const unsigned int* lut, INDEX dimr,
+bool build_azh_map(dm_context &ctx, INDEX dimy, INDEX dimx, INDEX nfreq, const unsigned int* lut, INDEX dimr,
 	std::vector<int>& offs, std::vector<azh_entry>& ent, std::vector<double>& wr)
 {
-	angular_integrator<MY_REAL, STORE_REAL>* ai = power_spectra_to_azhavg_integrator();
+	angular_integrator<MY_REAL, STORE_REAL>* ai = power_spectra_to_azhavg_integrator(ctx.azh);
 	if (NULL == ai || ai->dimr() != dimr || 2 * ai->dimside() != dimx)
 	{
-		std::cerr << "azimuthal average integrator not initialized as expected" << std::endl;
+		ctx.err() << "azimuthal average integrator not initialized as expected" << std::endl;
 		return false;
 	}
 	const INDEX dims = ai->dimside();
@@ -407,39 +407,39 @@ bool build_azh_map(INDEX dimy, INDEX dimx, INDEX nfreq, const unsigned int* lut,
 }
 
 /*! Display and/or write the power spectrum of lag m given in look-up-table order. */
-void output_lag(INDEX m, double* row_lut, std::vector<double>& normal, INDEX dimy, INDEX dimx, INDEX nfreq, INDEX dimr, MY_REAL* azh_avgs)
+void output_lag(dm_context &ctx, INDEX m, double* row_lut, std::vector<double>& normal, INDEX dimy, INDEX dimx, INDEX nfreq, INDEX dimr, MY_REAL* azh_avgs)
 {
-	if (useri.flg_graph_mode)
+	if (ctx.ui.flg_graph_mode)
 	{
-		display_power_spectrum_r(m, row_lut);
-		display_wait(10);
+		display_power_spectrum_r(ctx, m, row_lut);
+		display_wait(ctx, 10);
 	}
-	if (useri.flg_write_power_spectra)
+	if (ctx.ui.flg_write_power_spectra)
 	{
-		radial_lut_rad_to_normal((dimy / 2) * dimx, nfreq, ram_radial_lut, row_lut, normal.data());
-		time_writing_on_disk.start();
-		write_power_spectra(m, (INDEX)(1), dimy / 2, dimx, normal.data());
-		time_writing_on_disk.stop();
+		radial_lut_rad_to_normal((dimy / 2) * dimx, nfreq, ctx.ram_radial_lut, row_lut, normal.data());
+		ctx.time_writing_on_disk.start();
+		write_power_spectra(ctx, m, (INDEX)(1), dimy / 2, dimx, normal.data());
+		ctx.time_writing_on_disk.stop();
 	}
-	if (useri.flg_graph_mode && useri.flg_write_azimuthal_avg)
+	if (ctx.ui.flg_graph_mode && ctx.ui.flg_write_azimuthal_avg)
 	{
-		display_update_azhavg(dimr, &(azh_avgs[m * dimr]));
-		display_wait(10);
+		display_update_azhavg(ctx, dimr, &(azh_avgs[m * dimr]));
+		display_wait(ctx, 10);
 	}
 }
 
 } // namespace
 
-bool calc_power_spectra_timecorr_gpu(INDEX dimy, INDEX dimx, INDEX nimages, STORE_REAL* image_mean, INDEX dimr, MY_REAL* azh_avgs)
+bool calc_power_spectra_timecorr_gpu(dm_context &ctx, INDEX dimy, INDEX dimx, INDEX nimages, STORE_REAL* image_mean, INDEX dimr, MY_REAL* azh_avgs)
 {
 	tc_resources res;
 	const int N = (int)(nimages);
 	const size_t npix = (size_t)(dimx) * dimy;
 	const size_t frdim = (size_t)(dimy) * (dimx / 2 + 1);
-	const size_t nfreq = (size_t)(dim_radial_lut);
-	const bool flg_azh = useri.flg_write_azimuthal_avg;
-	const bool flg_rows = useri.flg_write_power_spectra || useri.flg_graph_mode;
-	const int nworkers = (int)(std::max<INDEX>(useri.nthread, 1));
+	const size_t nfreq = (size_t)(ctx.dim_radial_lut);
+	const bool flg_azh = ctx.ui.flg_write_azimuthal_avg;
+	const bool flg_rows = ctx.ui.flg_write_power_spectra || ctx.ui.flg_graph_mode;
+	const int nworkers = (int)(std::max<INDEX>(ctx.ui.nthread, 1));
 
 	// zero-padded length of the time FFT, as in the original code: 2^(ceil(log2 N) + 1) >= 2N
 	size_t P = 1;
@@ -470,7 +470,7 @@ bool calc_power_spectra_timecorr_gpu(INDEX dimy, INDEX dimx, INDEX nimages, STOR
 	TC_CUDA(cudaMalloc(&res.d_mean, (size_t)(N) * sizeof(double)));
 	TC_CUDA(cudaMalloc(&res.d_null, (size_t)(N) * sizeof(int)));
 	TC_CUDA(cudaMalloc(&res.d_lut, nfreq * sizeof(unsigned int)));
-	TC_CUDA(cudaMemcpy(res.d_lut, ram_radial_lut, nfreq * sizeof(unsigned int), cudaMemcpyHostToDevice));
+	TC_CUDA(cudaMemcpy(res.d_lut, ctx.ram_radial_lut, nfreq * sizeof(unsigned int), cudaMemcpyHostToDevice));
 
 	//--------------------------------------------------------------------------
 	// azimuthal average map
@@ -479,7 +479,7 @@ bool calc_power_spectra_timecorr_gpu(INDEX dimy, INDEX dimx, INDEX nimages, STOR
 	{
 		std::vector<int> offs;
 		std::vector<azh_entry> ent;
-		if (!build_azh_map(dimy, dimx, nfreq, ram_radial_lut, dimr, offs, ent, wr)) return false;
+		if (!build_azh_map(ctx, dimy, dimx, nfreq, ctx.ram_radial_lut, dimr, offs, ent, wr)) return false;
 		TC_CUDA(cudaMalloc(&res.d_azh_offs, offs.size() * sizeof(int)));
 		TC_CUDA(cudaMalloc(&res.d_azh_ent, std::max<size_t>(ent.size(), 1) * sizeof(azh_entry)));
 		TC_CUDA(cudaMalloc(&res.d_azh_acc, (size_t)(N) * dimr * sizeof(double)));
@@ -524,7 +524,7 @@ bool calc_power_spectra_timecorr_gpu(INDEX dimy, INDEX dimx, INDEX nimages, STOR
 	}
 	if (0 == nf)
 	{
-		std::cerr << "not enough video card memory for this task" << std::endl;
+		ctx.err() << "not enough video card memory for this task" << std::endl;
 		return false;
 	}
 	TC_CUFFT(cufftSetStream(res.plan_z, res.st));
@@ -542,17 +542,17 @@ bool calc_power_spectra_timecorr_gpu(INDEX dimy, INDEX dimx, INDEX nimages, STOR
 	}
 
 	const size_t n_groups = (nfreq + nf - 1) / nf;
-	n_groups_reload = (unsigned long)(n_groups);
-	n_capacity = (unsigned long)(nf);
-	tot_memory_fft_images = (unsigned long)((size_t)(N) * nf * sizeof(cpx));
-	tot_calculation_memory = (unsigned long)(nb * ws_per_freq);
-	std::cout << "time correlation GPU pipeline: " << n_groups << " group(s) of " << nf << " wavevectors, "
+	ctx.n_groups_reload = (unsigned long)(n_groups);
+	ctx.n_capacity = (unsigned long)(nf);
+	ctx.tot_memory_fft_images = (unsigned long)((size_t)(N) * nf * sizeof(cpx));
+	ctx.tot_calculation_memory = (unsigned long)(nb * ws_per_freq);
+	ctx.out() << "time correlation GPU pipeline: " << n_groups << " group(s) of " << nf << " wavevectors, "
 		<< "time FFT length " << P << ", " << nb << " wavevectors per batch, " << B << " images per loading batch, "
 		<< nworkers << " decoding threads" << std::endl;
 
 	std::vector<double> normal;
-	if (useri.flg_write_power_spectra) normal.resize((dimy / 2) * dimx);
-	const std::vector<std::string>& files = useri.file_list;
+	if (ctx.ui.flg_write_power_spectra) normal.resize((dimy / 2) * dimx);
+	const std::vector<std::string>& files = ctx.ui.file_list;
 	// image gain g = 1/(sqrt(npix) * 65536), computed as one_over_fft_norm_cpu / 65536. in correlation_cpu.cpp
 	const double img_gain = (1. / std::sqrt((double)(npix))) / 65536.;
 	const size_t nbatch = ((size_t)(N) + B - 1) / B;
@@ -561,9 +561,9 @@ bool calc_power_spectra_timecorr_gpu(INDEX dimy, INDEX dimx, INDEX nimages, STOR
 	// correlation = wavevectors whose time correlation has been queued, azimuthal = lags output
 	const std::uint64_t prog_load_total = (std::uint64_t)(n_groups) * (std::uint64_t)(N);
 	std::uint64_t prog_load = 0, prog_corr = 0, prog_azh = 0;
-	progress_update("load", 0, prog_load_total);
-	progress_update("correlation", 0, nfreq);
-	progress_update("azimuthal", 0, (std::uint64_t)(N));
+	progress_update(ctx.rc, "load", 0, prog_load_total);
+	progress_update(ctx.rc, "correlation", 0, nfreq);
+	progress_update(ctx.rc, "azimuthal", 0, (std::uint64_t)(N));
 
 	for (size_t g = 0; g < n_groups; ++g)
 	{
@@ -573,7 +573,7 @@ bool calc_power_spectra_timecorr_gpu(INDEX dimy, INDEX dimx, INDEX nimages, STOR
 		//----------------------------------------------------------------------
 		// 1) load all images, FFT, normalize and store the group's coefficients in T[t][0..nfg)
 		{
-			gpu_timer tm(&time_fft_norm, res.st);
+			gpu_timer tm(&ctx.time_fft_norm, res.st);
 			std::atomic<int> derr(0);
 			joining_thread dec[2];
 			cudaEvent_t ev_h2d[2];
@@ -584,7 +584,7 @@ bool calc_power_spectra_timecorr_gpu(INDEX dimy, INDEX dimx, INDEX nimages, STOR
 			auto launch = [&](size_t k) {
 				size_t first = k * B;
 				size_t cnt = std::min(B, (size_t)(N) - first);
-				dec[k % 2].t = std::thread(decode_batch, &files, first, cnt, res.h_u16[k % 2], npix, dimy, dimx, nworkers, &derr);
+				dec[k % 2].t = std::thread(decode_batch, &ctx, &files, first, cnt, res.h_u16[k % 2], npix, dimy, dimx, nworkers, &derr);
 			};
 			launch(0);
 			if (nbatch > 1) launch(1);
@@ -595,13 +595,10 @@ bool calc_power_spectra_timecorr_gpu(INDEX dimy, INDEX dimx, INDEX nimages, STOR
 				const size_t cnt = std::min(B, (size_t)(N) - first);
 				unsigned short* h = res.h_u16[k % 2];
 
-				time_reading_from_disk.start(); // time the GPU waits for the decoding threads
+				ctx.time_reading_from_disk.start(); // time the GPU waits for the decoding threads
 				dec[k % 2].join();
-				time_reading_from_disk.stop();
+				ctx.time_reading_from_disk.stop();
 				if (0 != derr.load()) run_fail("cannot read an image, or its size differs from the first image (see the messages above)");
-
-				if (flg_display_read && 0 == g)
-					for (size_t b = 0; b < cnt; ++b) display_read(h + b * npix);
 
 				tm.mark();
 				TC_CUDA(cudaMemcpyAsync(res.d_u16, h, cnt * npix * sizeof(unsigned short), cudaMemcpyHostToDevice, res.st));
@@ -619,18 +616,18 @@ bool calc_power_spectra_timecorr_gpu(INDEX dimy, INDEX dimx, INDEX nimages, STOR
 				TC_CUDA(cudaEventSynchronize(ev_h2d[k % 2]));
 				if (k + 2 < nbatch) launch(k + 2);
 				prog_load += (std::uint64_t)(cnt);
-				progress_update("load", prog_load, prog_load_total);
-				run_checkpoint();
+				progress_update(ctx.rc, "load", prog_load, prog_load_total);
+				run_checkpoint(ctx.rc);
 			}
 			TC_CUDA(cudaStreamSynchronize(res.st));
 			tm.collect();
-			n_computed_fft += (unsigned long)(N);
+			ctx.n_computed_fft += (unsigned long)(N);
 		}
 
 		//----------------------------------------------------------------------
 		// 2) time correlation, batch by batch of wavevectors; d(m) overwrites T in place
 		{
-			gpu_timer tm(&time_time_correlation, res.st);
+			gpu_timer tm(&ctx.time_time_correlation, res.st);
 			tm.mark();
 			for (size_t c0 = 0; c0 < nfg; c0 += nb)
 			{
@@ -646,8 +643,8 @@ bool calc_power_spectra_timecorr_gpu(INDEX dimy, INDEX dimx, INDEX nimages, STOR
 					res.d_S, res.d_Z, res.d_T, nfg, c0);
 				TC_CUDA(cudaGetLastError());
 				prog_corr += (std::uint64_t)(nbb);
-				progress_update("correlation", prog_corr, nfreq);
-				run_checkpoint();
+				progress_update(ctx.rc, "correlation", prog_corr, nfreq);
+				run_checkpoint(ctx.rc);
 			}
 			tm.mark();
 			TC_CUDA(cudaStreamSynchronize(res.st));
@@ -658,7 +655,7 @@ bool calc_power_spectra_timecorr_gpu(INDEX dimy, INDEX dimx, INDEX nimages, STOR
 		// 3) outputs of this group: azimuthal integrals on the GPU, rows for display / files
 		if (flg_azh)
 		{
-			gpu_timer tm(&time_azh_avg, res.st);
+			gpu_timer tm(&ctx.time_azh_avg, res.st);
 			tm.mark();
 			azh_kernel << <(unsigned int)(N), 128, 0, res.st >> > ((int)(dimr), res.d_azh_offs, res.d_azh_ent, res.d_T, nfg, (long long)(f0), res.d_azh_acc);
 			tm.mark();
@@ -673,28 +670,28 @@ bool calc_power_spectra_timecorr_gpu(INDEX dimy, INDEX dimx, INDEX nimages, STOR
 			{
 				size_t nl = std::min(nlag_chunk, (size_t)(N) - m0);
 				pack_rows_kernel << <grid_for(nl * nfg), TC_BLOCK, 0, res.st >> > (nl, m0, nfg, res.d_T, res.d_rows);
-				time_from_device_to_host.start();
+				ctx.time_from_device_to_host.start();
 				TC_CUDA(cudaMemcpyAsync(res.h_rows, res.d_rows, nl * nfg * sizeof(double), cudaMemcpyDeviceToHost, res.st));
 				TC_CUDA(cudaStreamSynchronize(res.st));
-				time_from_device_to_host.stop();
-				time_writing_on_disk.start();
-				for (size_t l = 0; l < nl; ++l) writeappend_partial_lutpw(g, m0 + l, nfg, res.h_rows + l * nfg);
-				time_writing_on_disk.stop();
-				run_checkpoint();
+				ctx.time_from_device_to_host.stop();
+				ctx.time_writing_on_disk.start();
+				for (size_t l = 0; l < nl; ++l) writeappend_partial_lutpw(ctx.rc, ctx.ui.power_spectra_filename, g, m0 + l, nfg, res.h_rows + l * nfg);
+				ctx.time_writing_on_disk.stop();
+				run_checkpoint(ctx.rc);
 			}
 		}
 	}
 
 	//--------------------------------------------------------------------------
 	// results to the host
-	time_from_device_to_host.start();
+	ctx.time_from_device_to_host.start();
 	TC_CUDA(cudaMemcpy(image_mean, res.d_mean, (size_t)(N) * sizeof(double), cudaMemcpyDeviceToHost));
 	{
 		std::vector<int> null_img(N);
 		TC_CUDA(cudaMemcpy(null_img.data(), res.d_null, (size_t)(N) * sizeof(int), cudaMemcpyDeviceToHost));
 		for (int t = 0; t < N; ++t)
 			if (null_img[t])
-				std::cerr << "warning an image (index = " << t << ") appears to be null" << std::endl
+				ctx.err() << "warning an image (index = " << t << ") appears to be null" << std::endl
 				<< "\t=> average has been put equal to one to avoid bad divisions" << std::endl;
 	}
 	if (flg_azh)
@@ -704,7 +701,7 @@ bool calc_power_spectra_timecorr_gpu(INDEX dimy, INDEX dimx, INDEX nimages, STOR
 			for (size_t r = 0; r < dimr; ++r)
 				azh_avgs[m * dimr + r] = azh_avgs[m * dimr + r] / wr[r];
 	}
-	time_from_device_to_host.stop();
+	ctx.time_from_device_to_host.stop();
 
 	if (flg_rows)
 	{
@@ -715,15 +712,15 @@ bool calc_power_spectra_timecorr_gpu(INDEX dimy, INDEX dimx, INDEX nimages, STOR
 			{
 				size_t nl = std::min(nlag_chunk, (size_t)(N) - m0);
 				pack_rows_kernel << <grid_for(nl * nf), TC_BLOCK, 0, res.st >> > (nl, m0, nfreq, res.d_T, res.d_rows);
-				time_from_device_to_host.start();
+				ctx.time_from_device_to_host.start();
 				TC_CUDA(cudaMemcpyAsync(res.h_rows, res.d_rows, nl * nfreq * sizeof(double), cudaMemcpyDeviceToHost, res.st));
 				TC_CUDA(cudaStreamSynchronize(res.st));
-				time_from_device_to_host.stop();
+				ctx.time_from_device_to_host.stop();
 				for (size_t l = 0; l < nl; ++l)
 				{
-					output_lag(m0 + l, res.h_rows + l * nfreq, normal, dimy, dimx, nfreq, dimr, azh_avgs);
-					progress_update("azimuthal", ++prog_azh, (std::uint64_t)(N));
-					run_checkpoint();
+					output_lag(ctx, m0 + l, res.h_rows + l * nfreq, normal, dimy, dimx, nfreq, dimr, azh_avgs);
+					progress_update(ctx.rc, "azimuthal", ++prog_azh, (std::uint64_t)(N));
+					run_checkpoint(ctx.rc);
 				}
 			}
 		}
@@ -732,17 +729,17 @@ bool calc_power_spectra_timecorr_gpu(INDEX dimy, INDEX dimx, INDEX nimages, STOR
 			std::vector<double> row(nfreq);
 			for (size_t m = 0; m < (size_t)(N); ++m)
 			{
-				time_reading_from_disk.start();
-				read_mergedpartial_lutpw(m, nfreq, row.data());
-				time_reading_from_disk.stop();
-				output_lag(m, row.data(), normal, dimy, dimx, nfreq, dimr, azh_avgs);
-				progress_update("azimuthal", ++prog_azh, (std::uint64_t)(N));
-				run_checkpoint();
+				ctx.time_reading_from_disk.start();
+				read_mergedpartial_lutpw(ctx.rc, ctx.ui.power_spectra_filename, m, nfreq, row.data());
+				ctx.time_reading_from_disk.stop();
+				output_lag(ctx, m, row.data(), normal, dimy, dimx, nfreq, dimr, azh_avgs);
+				progress_update(ctx.rc, "azimuthal", ++prog_azh, (std::uint64_t)(N));
+				run_checkpoint(ctx.rc);
 			}
 		}
 	}
-	progress_finish("load", prog_load_total);
-	progress_finish("correlation", nfreq);
-	progress_finish("azimuthal", (std::uint64_t)(N));
+	progress_finish(ctx.rc, "load", prog_load_total);
+	progress_finish(ctx.rc, "correlation", nfreq);
+	progress_finish(ctx.rc, "azimuthal", (std::uint64_t)(N));
 	return true;
 }

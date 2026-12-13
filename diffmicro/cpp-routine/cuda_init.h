@@ -31,8 +31,6 @@ This file is part of diffmicro.
 
 #include "global_define.h"
 
-/*! This structure contains the relevant data of the GPU card*/
-extern cudaDeviceProp deviceProp;
 
 /*! This structure is used to store the number of blocks and threads to execute kernels on GPU.*/
 struct cuda_exec
@@ -43,8 +41,13 @@ struct cuda_exec
 	dim3 nth;
 };
 
-/*!This function should be called at the beginning of the program to prepare CUDA execution.*/
-bool cuda_init(bool print);
+/*!This function should be called at the beginning of a run to prepare CUDA execution: selects the fastest GPU,
+fills deviceProp with its properties (the run keeps them in dm_context::device_prop) and writes messages to out.*/
+bool cuda_init(cudaDeviceProp &deviceProp, std::ostream &out, bool print);
+/*!index of the fastest GPU; deviceProp: its properties*/
+int cutGetMaxGflopsDeviceId(cudaDeviceProp &deviceProp, std::ostream &out);
+/*!prints the properties of the GPU*/
+void cuda_print_device_prop(cudaDeviceProp &deviceProp, std::ostream &out);
 /*!This function should be called at the end of the program to free the memory used by CUDA.*/
 void cuda_end();
 

@@ -50,52 +50,8 @@ by using function pointers. Function pointers selection is performed in
 #include "radial_storage_lut.h"
 #include "diffmicro_log.h"
 #include "timeavg_by_correlation.h"
+#include "diffmicro_context.h"
 
-
-//--------------------------------------------------------------------------
-/*!
-This structure and the function void calc_sizes(INDEX dimy, INDEX dimx, INDEX n_tot, INDEX size_of_element, sizes &s)
-allow to store in a single place the values concerning the memory managment of some allocated memory.
-To understand the working principle we will make the example an image. To store a series of images the following data are saved
-- dimension in pixels dimx, dimy and dim = dimx*dimy
-- numerosity -> the stored number of images 
-- memory_one -> memory size in byte of one image
-- memory_tot -> memory size in byte for the total number of images
-- cexe -> CUDA #blocks and #threads necessary to browse all the pixel of a single image as a linear vector
-*/
-struct sizes
-	{
-		//! number of colums of the matrix-image
-		INDEX dimx;
-		//! number of rows of the matrix-image
-		INDEX dimy;
-		//! = dimx * dimy
-		INDEX dim;
-		//! number of this matrix-image type storable on the video card (memory already allocated)
-		INDEX numerosity;
-		//! memory size in byte of a single matrix-image
-		INDEX memory_one;
-		//! = memory_one * numerosity
-		INDEX memory_tot;
-		//! #blocks and #threads necessary to browse all the pixel of a single image as a linear vector
-		cuda_exec cexe;
-		//! # of pixels processable per thread on the CPU given the ammount of CPU specified in N_MAX_THREADS
-	};
-
-//! size, dimensions, and memory occupation for the unsigned short image used to load an image on the video card
-extern sizes s_load_image;
-//! size, dimensions, and memory occupation of the temporary memory area where the 2-D FFTs are calculated
-extern sizes s_fft;
-//! size, dimensions, and memory occupation of the storable Fourier transforms
-extern sizes s_fft_images;
-//! size, dimensions, and memory occupation of the storable power spectra
-extern sizes s_power_spectra;
-//! size, dimensions, and memory occupation of the radial look up table
-extern sizes s_radial_lut;
-//! size, dimensions, and memory occupation of the wavevectors' time series
-extern sizes s_time_series;
-//! size, dimensions, and memory occupation of the memory area where the temporal FFTs are calculated
-extern sizes s_fft_time;
 
 /*!
 given a vector of dimension dim this function returns the CUDA #blocks and #threads necessary
@@ -106,29 +62,10 @@ void number_bk_th(INDEX dim, unsigned int n_max_th, unsigned int &nbk, unsigned 
 /*!
 see struct sizes
 */
-void calc_sizes(INDEX dimy, INDEX dimx, INDEX n_tot, INDEX size_of_element, sizes &s);
+void calc_sizes(dm_context &ctx, INDEX dimy, INDEX dimx, INDEX n_tot, INDEX size_of_element, sizes &s);
 
 //------------------------------------------------------------------------------------
-//! device memory area where each image is loaded
-extern unsigned short *dev_im_gpu;
-//! device memory area where each FFT is performed for GPU execution
-extern CUFFT_COMPLEX *dev_fft_gpu;
-//! device memory area where each FFT is performed for CPU execution
-extern FFTW_COMPLEX* dev_fft_cpu;
-//! memory area where the FFTW in time are performed
-extern FFTW_COMPLEX* dev_fft_time_cpu;
-//! device memory area where FFTs are stored for GPU execution
-extern CUFFT_COMPLEX *dev_images_gpu;
-//! device memory area where FFTs are stored for CPU execution
-extern FFTW_COMPLEX* dev_images_cpu;
-//! device memory area where the image to be subtracted is stored for GPU execution
-extern CUFFT_COMPLEX *dev_image_sot_gpu;
-//! device memory area where the image to be subtracted is stored for GPU execution
-extern FFTW_COMPLEX* dev_image_sot_cpu;
-//! device memory area where power spectra are stored for GPU execution
-extern STORE_REAL *dev_power_spectra_gpu;
-//! device memory area where power spectra are stored for CPU execution
-extern FFTW_REAL* dev_power_spectra_cpu;
+// The memory areas (dev_*_gpu, dev_*_cpu), the FFT plans and the sizes (s_*) are members of dm_context (diffmicro_context.h).
 
 //-----------------------------------------------------------------------------------
 
@@ -140,7 +77,7 @@ It is found that if any memory allocation error occurs it is better to reallocat
 Note that, since the power spectrum is a symmetric matrix, we can store only the upper half
 of the FFTs and perform the difference operation only over this upper half.
 */
-int gpu_allocation(int flg_mode, INDEX &nimages, INDEX &dimy, INDEX &dimx, INDEX &dim_power_spectrum, unsigned int *ram_radial_lut);
+int gpu_allocation(dm_context &ctx, int flg_mode, INDEX &nimages, INDEX &dimy, INDEX &dimx, INDEX &dim_power_spectrum, unsigned int *ram_radial_lut);
 /*!
 This function allocates the memory card and initialize all
 sizes variable necessary to run the calculus for cpu execution. \n
@@ -149,27 +86,18 @@ It is found that if any memory allocation error occurs it is better to reallocat
 Note that, since the power spectrum is a symmetric matrix, we can store only the upper half
 of the FFTs and perform the difference operation only over this upper half.
 */
-int cpu_allocation(int flg_mode, INDEX& nimages, INDEX& dimy, INDEX& dimx, INDEX& dim_power_spectrum, unsigned int* ram_radial_lut);
-/*!
-This function allocates the memory card and initialize all
-sizes variable necessary to run the calculus for cpu and gpu execution.
-*/
-extern int (*diffmicro_allocation)(int flg_mode, INDEX& nimages, INDEX& dimy, INDEX& dimx, INDEX& dim_power_spectrum, unsigned int* ram_radial_lut);
+int cpu_allocation(dm_context &ctx, int flg_mode, INDEX& nimages, INDEX& dimy, INDEX& dimx, INDEX& dim_power_spectrum, unsigned int* ram_radial_lut);
 
 /*!This function releases memory allocated by gpu_allocation*/
-void gpu_free_pointers();
+void gpu_free_pointers(dm_context &ctx);
 /*!This function releases memory allocated by cpu_allocation*/
-void cpu_free_pointers();
-/*!This function releases memory allocated by cpu_allocation or gpu_allocation.
-The function pointer allows selecting the execution on gpu or cpu, while retaining the same code structure.*/
-extern void (*diffmicro_free_pointers)();
+void cpu_free_pointers(dm_context &ctx);
 /*!This function releases memory allocated by gpu_allocation*/
-void gpu_deallocation();
+void gpu_deallocation(dm_context &ctx);
 /*!This function releases memory allocated by cpu_allocation*/
-void cpu_deallocation();
-/*!This function releases memory allocated by cpu_allocation or gpu_allocation.
-The function pointer allows selecting the execution on gpu or cpu, while retaining the same code structure.*/
-extern void (*diffmicro_deallocation)();
+void cpu_deallocation(dm_context &ctx);
+/*!The functions selected for the hardware (allocation, deallocation, image_to_dev, ...) are the members of
+dm_hardware_functions (ctx.hw, diffmicro_context.h), set by hardware_function_selection.*/
 //-----------------------------------------------------------------------------------
 // INPUT OUTPUT
 
@@ -184,7 +112,7 @@ transform, S*g = sqrt(Npix)*<I>/65536 (S = sum of the pixels, <I> = S/Npix), the
 <name>_average.vet; the stored coefficients are FFT(g*I)/(S*g) = FFT(I)/S. A null image (DC < 1e-15)
 gets mean 1 and stored coefficients FFT(g*I), and the function returns 1. Same convention as image_to_dev_cpu.
 */
-int image_to_dev_gpu(SIGNED_INDEX ind_fifo, STORE_REAL &mean, unsigned short *im, bool flg_debug = false);
+int image_to_dev_gpu(dm_context &ctx, SIGNED_INDEX ind_fifo, STORE_REAL &mean, unsigned short *im, bool flg_debug = false);
 /*!
 This functions load a unsigned int 16bit image, performs its Fourier Transform
 on the temporary memory dev_fft_cpu and the store only the normalized upper half of the FFT in
@@ -197,16 +125,12 @@ transform, S*g = sqrt(Npix)*<I>/65536 (S = sum of the pixels, <I> = S/Npix), the
 gets mean 1 and stored coefficients FFT(g*I), and the function returns 1. This is the reference
 convention followed by all GPU paths (image_to_dev_gpu, timecorr_gpu.cu).
 */
-int image_to_dev_cpu(SIGNED_INDEX ind_fifo, MY_REAL& mean, unsigned short* im, bool flg_debug = false);
-/*!The function pointer allows selecting the execution on gpu or cpu, while retaining the same code structure.*/
-extern int (*image_to_dev)(SIGNED_INDEX ind_fifo, STORE_REAL& mean, unsigned short* im, bool flg_debug);
+int image_to_dev_cpu(dm_context &ctx, SIGNED_INDEX ind_fifo, MY_REAL& mean, unsigned short* im, bool flg_debug = false);
 
 /*!This function copies back the power spectra at the end of the calculation from the gpu memory*/
-void copy_power_spectra_from_dev_gpu(STORE_REAL* power_spectrum_r);
+void copy_power_spectra_from_dev_gpu(dm_context &ctx, STORE_REAL* power_spectrum_r);
 /*!This function mimic the behavior of copy_power_spectra_from_dev_gpu*/
-void copy_power_spectra_from_dev_cpu(STORE_REAL* power_spectrum_r);
-/*!The function pointer allows selecting the execution on gpu or cpu, while retaining the same code structure.*/
-extern void (*copy_power_spectra_from_dev)(STORE_REAL* power_spectrum_r);
+void copy_power_spectra_from_dev_cpu(dm_context &ctx, STORE_REAL* power_spectrum_r);
 
 //-----------------------------------------------------------------------------------
 /*!
@@ -224,23 +148,12 @@ counter_avg[] and dist_map[] arrays.
 //int diff_autocorr_cpu(INDEX dim_file_list, INDEX dim_fifo, unsigned int* counter_avg, INDEX ind_sot, INDEX* file_index, INDEX* dist_map, std::vector<bool>& flg_valid_image_fifo, INDEX n_max_avg);
 //extern int (*diff_autocorr)(INDEX dim_file_list, INDEX dim_fifo, unsigned int* counter_avg, INDEX ind_sot, INDEX* file_index, INDEX* dist_map, std::vector<bool>& flg_valid_image_fifo, INDEX n_max_avg);
 
-template<typename TYPEFLOAT>
-void complex_to_module_phase(INDEX dim, CUFFT_COMPLEX *in, TYPEFLOAT *outm, TYPEFLOAT *outp)
-{
-	INDEX i;
-	for (i = 0; i < s_load_image.dim; ++i)
-	{
-		outm[i] = sqrt(in[i].x* in[i].x + in[i].y* in[i].y);
-		outp[i] = atan2(in[i].y, in[i].x);
-	}
-	
-}
 
 /*!This function assign the correct pointer to function to execute the algorithm on cpu of gpu:
  - if hardware == 0 -> HARDWARE_CPU (see macro definition)
  - if hardware == 1 -> HARDWARE_GPU (see macro definition)
  */
-void hardware_function_selection(INDEX harware);
+void hardware_function_selection(dm_context &ctx, INDEX harware);
 
 //---------------------------------
 /*!
@@ -284,12 +197,10 @@ void gaincomplexlut_cpu(INDEX dim, unsigned int* lut, FFTW_COMPLEX in[], FFTW_RE
 /*!This function is a wrapper for the kernel diff_power_spectrum_to_avg_gpu.
 It is used to implement the function pointer (*diff_power_spectrum_to_avg)
 that allows executing on cpu and gpu without major code modification.*/
-void diff_power_spectrum_to_avg_gpu_gpu(CUFFT_REAL coef1, CUFFT_REAL coef2, INDEX j, INDEX ind_dist);
+void diff_power_spectrum_to_avg_gpu_gpu(dm_context &ctx, CUFFT_REAL coef1, CUFFT_REAL coef2, INDEX j, INDEX ind_dist);
 /*!This function is a wrapper for the function diff_power_spectrum_to_avg_cpu.
 This function is implemented to keep symmetry in the code between cpu and gpu execution.*/
-void diff_power_spectrum_to_avg_cpu_cpu(FFTW_REAL coef1, FFTW_REAL coef2, INDEX j, INDEX ind_dist);
-/*!This is the function pointer to execute diff_power_spectrum_to_avg_gpu_gpu or diff_power_spectrum_to_avg_cpu_cpu*/
-extern void (*diff_power_spectrum_to_avg)(FFTW_REAL coef1, FFTW_REAL coef2, INDEX j, INDEX ind_dist);
+void diff_power_spectrum_to_avg_cpu_cpu(dm_context &ctx, FFTW_REAL coef1, FFTW_REAL coef2, INDEX j, INDEX ind_dist);
 
 /*!Matrix copy. Copy a row into a column*/
 void cpx_row2col_gain_cpu(INDEX dim, INDEX dimx_in, INDEX i_row_in, FFTW_COMPLEX in[], FFTW_REAL gain, INDEX dimx_out, INDEX i_col_out, FFTW_COMPLEX out[]);
@@ -297,13 +208,11 @@ void cpx_row2col_gain_cpu(INDEX dim, INDEX dimx_in, INDEX i_row_in, FFTW_COMPLEX
 void cpx_col2row_gain_cpu(INDEX dimcopy, INDEX dimx_in, INDEX i_col_in, FFTW_COMPLEX in[], FFTW_REAL gain, INDEX dimx_out, INDEX i_row_out, FFTW_COMPLEX out[]);
 
 /*!This function executes the time series analysis on the wavevectors with selectable number of threads.*/
-void timeseries_analysis_cpu(INDEX nth);
+void timeseries_analysis_cpu(dm_context &ctx, INDEX nth);
 /*!This function executes the time series analysis on the wavevectors. CPU version.*/
-void time_series_analysis_cpu();
+void time_series_analysis_cpu(dm_context &ctx);
 /*!This function executes the time series analysis on the wavevectors. GPU version.*/
-void time_series_analysis_gpu();
-/*!The function pointer allows selecting the execution on gpu or cpu, while retaining the same code structure.*/
-extern void (*time_series_analysis)();
+void time_series_analysis_gpu(dm_context &ctx);
 
 /*! This function performs the analysis of the time series of each pixel of the FFT of the images*/
 void timeseriesanalysis_cpu(INDEX dimtimeseries, FFTW_COMPLEX* tseries, INDEX dimfft, FFTW_COMPLEX* fft_memory, fftw_plan* tplan, FFTW_REAL* corr_memory);
@@ -312,29 +221,23 @@ void timeseriesanalysis_cpu(INDEX dimtimeseries, FFTW_COMPLEX* tseries, INDEX di
 Each fft pixel is sent to the correct point of the timeseries.
 The time series are composed by contigous wavevectors of the 2D FFTs coming from different images sorted by time increasing order.
 There is a time series for each wavevector. CPU hardware version.*/
-void lutfft_to_timeseries_cpu(INDEX dimcopy, FFTW_REAL gain, INDEX t, INDEX starting_freq);
+void lutfft_to_timeseries_cpu(dm_context &ctx, INDEX dimcopy, FFTW_REAL gain, INDEX t, INDEX starting_freq);
 /*! This function is used rearrange fft of the images after applying the radial look up table in the memory.
 Each fft pixel is sent to the correct point of the timeseries.
 The time series are composed by contigous wavevectors of the 2D FFTs coming from different images sorted by time increasing order.
 There is a time series for each wavevector. GPU hardware version.*/
-void lutfft_to_timeseries_gpu(INDEX dimcopy, CUFFT_REAL gain, INDEX t, INDEX starting_freq);
-/*!The function pointer allows selecting the execution on gpu or cpu, while retaining the same code structure.*/
-extern void (*lutfft_to_timeseries)(INDEX dimcopy, FFTW_REAL gain, INDEX t, INDEX starting_freq);
+void lutfft_to_timeseries_gpu(dm_context &ctx, INDEX dimcopy, CUFFT_REAL gain, INDEX t, INDEX starting_freq);
 
 /*! This function is the inverse of lutfft_to_timeseries. It reconstructs the power spectra from the time series.*/
-void timeseries_to_lutpw_gpu(INDEX dimcopy, CUFFT_REAL gain, INDEX t, INDEX starting_freq, STORE_REAL* ram_power_spectra);
+void timeseries_to_lutpw_gpu(dm_context &ctx, INDEX dimcopy, CUFFT_REAL gain, INDEX t, INDEX starting_freq, STORE_REAL* ram_power_spectra);
 /*! This function is the inverse of lutfft_to_timeseries. It reconstructs the ffts from the time series.*/
-void timeseries_to_lutfft_gpu(INDEX dimcopy, CUFFT_REAL gain, INDEX t, INDEX starting_freq);
+void timeseries_to_lutfft_gpu(dm_context &ctx, INDEX dimcopy, CUFFT_REAL gain, INDEX t, INDEX starting_freq);
 /*! This function is the inverse of lutfft_to_timeseries. It reconstructs the ffts from the time series.*/
-void timeseries_to_lutfft_cpu(INDEX dimcopy, FFTW_REAL gain, INDEX t, INDEX starting_freq);
-/*!The function pointer allows selecting the execution on gpu or cpu, while retaining the same code structure.*/
-extern void (*timeseries_to_lutfft)(INDEX dimcopy, FFTW_REAL gain, INDEX t, INDEX starting_freq);
+void timeseries_to_lutfft_cpu(dm_context &ctx, INDEX dimcopy, FFTW_REAL gain, INDEX t, INDEX starting_freq);
 
 /*! Reversing operation done by lutfft_to_timeseries to reconstruct from the time series the images.
 The results, being a power spectrum, is converted from a complex to a real memory area*/
-void timeseries_to_lutpw_cpu(INDEX dimcopy, FFTW_REAL gain, INDEX t, INDEX starting_freq, STORE_REAL* ram_power_spectra);
-/*!The function pointer allows selecting the execution on gpu or cpu, while retaining the same code structure.*/
-extern void (*timeseries_to_lutpw)(INDEX dimcopy, FFTW_REAL gain, INDEX t, INDEX starting_freq, STORE_REAL* ram_power_spectra);
+void timeseries_to_lutpw_cpu(dm_context &ctx, INDEX dimcopy, FFTW_REAL gain, INDEX t, INDEX starting_freq, STORE_REAL* ram_power_spectra);
 
 
 //void timeseriesanalysis_gpu(INDEX dimtimeseries, CUFFT_COMPLEX* tseries, INDEX dimfft, CUFFT_COMPLEX* fft_memory, cufftHandle* tplan, CUFFT_REAL* corr_memory);
@@ -342,7 +245,7 @@ extern void (*timeseries_to_lutpw)(INDEX dimcopy, FFTW_REAL gain, INDEX t, INDEX
 /*!This function calculates the operation over the time series of a single wavevector on cpu hardware.*/
 void timeseriesanalysis_cpu(INDEX dimtimeseries, INDEX dim_t, FFTW_COMPLEX* tseries, INDEX dimfft, FFTW_COMPLEX* fft_memory, fftw_plan* tplan, FFTW_REAL* corr_memory);
 /*!This function calculates the operation of the time series on a group of wavevectors on gpu hardware.*/
-void timeseriesanalysis_gpu(INDEX dimtimeseries, INDEX dim_t, CUFFT_COMPLEX* tseries, INDEX dimfft, CUFFT_COMPLEX* fft_memory, cufftHandle* tplan, CUFFT_REAL* corr_memory, cuda_exec mycuda_dim_t, cuda_exec mycuda_dim, cuda_exec mycuda_dim_dim_t);
+void timeseriesanalysis_gpu(dm_context &ctx, INDEX dimtimeseries, INDEX dim_t, CUFFT_COMPLEX* tseries, INDEX dimfft, CUFFT_COMPLEX* fft_memory, cufftHandle* tplan, CUFFT_REAL* corr_memory, cuda_exec mycuda_dim_t, cuda_exec mycuda_dim, cuda_exec mycuda_dim_dim_t);
 
 /*!This kernel is used to compute the average part of the TIME_CORRELATION algorithm.
 It performs a two-sided in-place average of the time series values.*/

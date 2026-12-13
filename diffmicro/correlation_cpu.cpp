@@ -38,32 +38,7 @@ These functions are written for diffmicro.exe application.
 #include "correlation.h"
 #include <thread>
 
-unsigned short* dev_im_cpu(NULL);
-unsigned int* dev_radial_lut_cpu(NULL);
-FFTW_COMPLEX *dev_fft_cpu(NULL);
-FFTW_COMPLEX* dev_fft_time_cpu(NULL);
-FFTW_REAL* dev_corr_cpu(NULL);
-FFTW_COMPLEX *dev_images_cpu(NULL);
-FFTW_COMPLEX* dev_image_sot_cpu(NULL);
-STORE_REAL *dev_power_spectra_cpu(NULL);
-FFTW_REAL one_over_fft_norm_cpu(0);
-
-#if (FFTW_TYPE == FFTW_TYPE_FLOAT)
-	fftwf_plan plan;
-#elif (FFTW_TYPE == FFTW_TYPE_DOUBLE)
-	fftw_plan plan;
-#else
-	#error Unknown FFTW type selected
-#endif
-
-
-#if (FFTW_TYPE == FFTW_TYPE_FLOAT)
-fftwf_plan *plantime(NULL);
-#elif (FFTW_TYPE == FFTW_TYPE_DOUBLE)
-fftw_plan *plantime(NULL);
-#else
-#error Unknown FFTW type selected
-#endif
+// The memory areas, FFTW plans and sizes of a run are members of dm_context (diffmicro_context.h).
 
 void shorttorealwithgain_cpu(INDEX dim, unsigned short vets[], FFTW_REAL gain, FFTW_COMPLEX vetc[])
 {
@@ -91,7 +66,10 @@ void short_to_real_with_gain_cpu(INDEX nth, INDEX dim, unsigned short vets[], FF
 
 	// waiting for all threads to finish
 	for (i = 0; i < nth; ++i)
+	{
 		th[i]->join();
+		delete th[i];
+	}
 
 	delete[] th;
 }
@@ -122,7 +100,10 @@ void complex_to_complex_with_gain_cpu(INDEX nth, INDEX dim, FFTW_COMPLEX vets[],
 
 	// waiting for all threads to finish
 	for (i = 0; i < nth; ++i)
+	{
 		th[i]->join();
+		delete th[i];
+	}
 
 	delete[] th;
 }
@@ -152,7 +133,10 @@ void complex_to_real_with_gain_cpu(INDEX nth, INDEX dim, FFTW_COMPLEX vets[], FF
 
 	// waiting for all threads to finish
 	for (i = 0; i < nth; ++i)
+	{
 		th[i]->join();
+		delete th[i];
+	}
 
 	delete[] th;
 }
@@ -185,24 +169,24 @@ void cpx_col2row_gain_cpu(INDEX dimcopy, INDEX dimx_in, INDEX i_col_in, FFTW_COM
 	}
 }
 
-void lutfft_to_timeseries_cpu(INDEX dimcopy, FFTW_REAL gain, INDEX t, INDEX starting_freq)
+void lutfft_to_timeseries_cpu(dm_context &ctx, INDEX dimcopy, FFTW_REAL gain, INDEX t, INDEX starting_freq)
 {
-	cpx_row2col_gain_cpu(dimcopy, (INDEX)(1), starting_freq, dev_image_sot_cpu, gain,
-		                   s_time_series.dim, t, dev_images_cpu);
+	cpx_row2col_gain_cpu(dimcopy, (INDEX)(1), starting_freq, ctx.dev_image_sot_cpu, gain,
+		                   ctx.s_time_series.dim, t, ctx.dev_images_cpu);
 }
 
-void timeseries_to_lutfft_cpu(INDEX dimcopy, FFTW_REAL gain, INDEX t, INDEX starting_freq)
+void timeseries_to_lutfft_cpu(dm_context &ctx, INDEX dimcopy, FFTW_REAL gain, INDEX t, INDEX starting_freq)
 {
-	cpx_col2row_gain_cpu(dimcopy, s_time_series.dim, t, dev_images_cpu, gain,
-		(INDEX)(1), starting_freq, dev_image_sot_cpu);
+	cpx_col2row_gain_cpu(dimcopy, ctx.s_time_series.dim, t, ctx.dev_images_cpu, gain,
+		(INDEX)(1), starting_freq, ctx.dev_image_sot_cpu);
 }
 
-void timeseries_to_lutpw_cpu(INDEX dimcopy, FFTW_REAL gain, INDEX t, INDEX starting_freq, STORE_REAL *ram_power_spectra)
+void timeseries_to_lutpw_cpu(dm_context &ctx, INDEX dimcopy, FFTW_REAL gain, INDEX t, INDEX starting_freq, STORE_REAL *ram_power_spectra)
 {
-	timeseries_to_lutfft_cpu(dimcopy, gain, t, starting_freq);
-	//complex_to_real_with_gain_cpu(useri.nthread, dimcopy, dev_image_sot_cpu,
-	//		(FFTW_REAL)(1.0), dev_power_spectra_cpu);
-	complex_to_real_with_gain_cpu(useri.nthread, dimcopy, dev_image_sot_cpu,
+	timeseries_to_lutfft_cpu(ctx, dimcopy, gain, t, starting_freq);
+	//complex_to_real_with_gain_cpu(ctx.ui.nthread, dimcopy, ctx.dev_image_sot_cpu,
+	//		(FFTW_REAL)(1.0), ctx.dev_power_spectra_cpu);
+	complex_to_real_with_gain_cpu(ctx.ui.nthread, dimcopy, ctx.dev_image_sot_cpu,
 		(FFTW_REAL)(1.0), ram_power_spectra);
 }
 
@@ -293,30 +277,33 @@ void timeseriesanalysisgroup_cpu(INDEX dimgroup, INDEX dimtimeseries, FFTW_COMPL
 		timeseriesanalysis_cpu(dimtimeseries, &(tseries[i*dimtimeseries]), dimfft, fft_memory, tplan, corr_memory);
 }
 
-void timeseries_analysis_cpu(INDEX nth)
+void timeseries_analysis_cpu(dm_context &ctx, INDEX nth)
 {
 	INDEX i;
 	lldiv_t d;
 	std::thread** th;
 	th = new std::thread * [nth];
 
-	d = std::lldiv((long long)(s_time_series.numerosity), (long long)(nth));
+	d = std::lldiv((long long)(ctx.s_time_series.numerosity), (long long)(nth));
 
 	// starting all threads
-	// note that of memory areas dev_fft_time_cpu and dev_corr_cpu there are only as many as threads to be started!
+	// note that of memory areas ctx.dev_fft_time_cpu and ctx.dev_corr_cpu there are only as many as threads to be started!
 	// the memory jump should NOT be multiplied by d.quot
 	for (i = 0; i < nth; ++i)
-		th[i] = new std::thread(timeseriesanalysisgroup_cpu, d.quot, s_time_series.dim, &(dev_images_cpu[i * d.quot * s_time_series.dim]), s_fft_time.dim,
-			      &(dev_fft_time_cpu[i * s_fft_time.dim]), &(plantime[i]), &(dev_corr_cpu[i * s_time_series.dim]) );
+		th[i] = new std::thread(timeseriesanalysisgroup_cpu, d.quot, ctx.s_time_series.dim, &(ctx.dev_images_cpu[i * d.quot * ctx.s_time_series.dim]), ctx.s_fft_time.dim,
+			      &(ctx.dev_fft_time_cpu[i * ctx.s_fft_time.dim]), &(ctx.fftw_plantime[i]), &(ctx.dev_corr_cpu[i * ctx.s_time_series.dim]) );
 	// waiting for all threads to finish
 	for (i = 0; i < nth; ++i)
+	{
 		th[i]->join();
+		delete th[i];
+	}
 
 	// doing the remanence.
 	// This must be done after the join to use the frit existing fftw plan and memory areas
 	if (0 < d.rem)
-		timeseriesanalysisgroup_cpu(d.rem, s_time_series.dim, &(dev_images_cpu[i * d.quot * s_time_series.dim]), s_fft_time.dim,
-						dev_fft_time_cpu, plantime, dev_corr_cpu );
+		timeseriesanalysisgroup_cpu(d.rem, ctx.s_time_series.dim, &(ctx.dev_images_cpu[i * d.quot * ctx.s_time_series.dim]), ctx.s_fft_time.dim,
+						ctx.dev_fft_time_cpu, ctx.fftw_plantime, ctx.dev_corr_cpu );
 
 	delete[] th;
 }
@@ -369,13 +356,16 @@ void diff_power_spectrum_to_avg_cpu(INDEX nth, INDEX dim, FFTW_COMPLEX min[], FF
 
 	// waiting for all threads to finish
 	for (i = 0; i < nth; ++i)
+	{
 		th[i]->join();
+		delete th[i];
+	}
 
 	delete[] th;
 }
 
 
-int cpu_allocation(int flg_mode, INDEX& nimages, INDEX& dimy, INDEX& dimx, INDEX& dim_power_spectrum, unsigned int* ram_radial_lut)
+int cpu_allocation(dm_context &ctx, int flg_mode, INDEX& nimages, INDEX& dimy, INDEX& dimx, INDEX& dim_power_spectrum, unsigned int* ram_radial_lut)
 {
 //	int alloc_status_li, alloc_status_fft, alloc_status_pw, alloc_status_im, alloc_status_plan;
 	INDEX i,free_video_memory, image_p_spectrum_memory;
@@ -384,54 +374,54 @@ int cpu_allocation(int flg_mode, INDEX& nimages, INDEX& dimy, INDEX& dimx, INDEX
 //	double capacity_d;
 
 	// unitary size to make allocation
-	calc_sizes(dimy, dimx, 1, sizeof(unsigned short), s_load_image);
-	calc_sizes(1, dim_power_spectrum, 1, sizeof(unsigned int), s_radial_lut);
-	calc_sizes(dimy, dimx, 1, sizeof(FFTW_COMPLEX), s_fft);
-	calc_sizes(1, dim_power_spectrum, 1, sizeof(FFTW_COMPLEX), s_fft_images);
-	calc_sizes(1, dim_power_spectrum, 1, sizeof(STORE_REAL), s_power_spectra);
-	calc_sizes(1, nimages, 1, sizeof(FFTW_COMPLEX), s_time_series);
+	calc_sizes(ctx, dimy, dimx, 1, sizeof(unsigned short), ctx.s_load_image);
+	calc_sizes(ctx, 1, dim_power_spectrum, 1, sizeof(unsigned int), ctx.s_radial_lut);
+	calc_sizes(ctx, dimy, dimx, 1, sizeof(FFTW_COMPLEX), ctx.s_fft);
+	calc_sizes(ctx, 1, dim_power_spectrum, 1, sizeof(FFTW_COMPLEX), ctx.s_fft_images);
+	calc_sizes(ctx, 1, dim_power_spectrum, 1, sizeof(STORE_REAL), ctx.s_power_spectra);
+	calc_sizes(ctx, 1, nimages, 1, sizeof(FFTW_COMPLEX), ctx.s_time_series);
 	// Calculating the closes power of 2 that allows for zero-padding
 	dimtimeseries_exponent = (INDEX)(std::ceil(std::log((FFTW_REAL)(nimages)) / std::log(2.0))) + 1;
 	dimtimeseries_zeropadding = 1;
 	for (i = 0; i < dimtimeseries_exponent; ++i) dimtimeseries_zeropadding *= 2;
-	calc_sizes(1, dimtimeseries_zeropadding, 1, sizeof(FFTW_COMPLEX), s_fft_time);
+	calc_sizes(ctx, 1, dimtimeseries_zeropadding, 1, sizeof(FFTW_COMPLEX), ctx.s_fft_time);
 
 	// extimating video card capability of storing the same number of power spectra and
 	// FFT of different images
-	if ((INDEX)(useri.RAM) <= (s_load_image.memory_tot + s_fft.memory_tot + s_fft_images.memory_one))
+	if ((INDEX)(ctx.ui.RAM) <= (ctx.s_load_image.memory_tot + ctx.s_fft.memory_tot + ctx.s_fft_images.memory_one))
 	{
-		std::cerr << "not enough dedicated RAM memory for this task" << std::endl;
+		ctx.err() << "not enough dedicated RAM memory for this task" << std::endl;
 		return 2;
 	}
-	free_video_memory = (INDEX)(useri.RAM) - (s_load_image.memory_tot + s_fft.memory_tot + s_fft_images.memory_one);
-	switch (useri.execution_mode)
+	free_video_memory = (INDEX)(ctx.ui.RAM) - (ctx.s_load_image.memory_tot + ctx.s_fft.memory_tot + ctx.s_fft_images.memory_one);
+	switch (ctx.ui.execution_mode)
 	{
 	case DIFFMICRO_MODE_FIFO:
-		image_p_spectrum_memory = s_power_spectra.memory_one + s_fft_images.memory_one;
+		image_p_spectrum_memory = ctx.s_power_spectra.memory_one + ctx.s_fft_images.memory_one;
 		capacity = free_video_memory / image_p_spectrum_memory;
 		if (capacity > nimages) capacity = nimages;
 		break;
 	case DIFFMICRO_MODE_TIMECORRELATION:
-		free_video_memory -= s_fft_time.memory_tot * useri.nthread;
-		image_p_spectrum_memory = s_time_series.memory_one;
+		free_video_memory -= ctx.s_fft_time.memory_tot * ctx.ui.nthread;
+		image_p_spectrum_memory = ctx.s_time_series.memory_one;
 		capacity = free_video_memory / image_p_spectrum_memory;
-		if (capacity > s_fft_images.dim) capacity = s_fft_images.dim;
+		if (capacity > ctx.s_fft_images.dim) capacity = ctx.s_fft_images.dim;
 		break;
 	default:
-		std::cerr << "invalid diffmicro mode" << std::endl;
+		ctx.err() << "invalid diffmicro mode" << std::endl;
 		return 1;
 		break;
 	}
 
 	if(capacity == 0)
 		{
-			std::cerr <<"not enough dedicated RAM memory for this task"<<std::endl;
+			ctx.err() <<"not enough dedicated RAM memory for this task"<<std::endl;
 			return 2;
 		}
 	
 		
-	one_over_fft_norm_cpu = (FFTW_REAL)(1./(sqrt((FFTW_REAL)(dimx * dimy))));
-	cpu_free_pointers();
+	ctx.one_over_fft_norm_cpu = (FFTW_REAL)(1./(sqrt((FFTW_REAL)(dimx * dimy))));
+	cpu_free_pointers(ctx);
 
 	//----------------------------------------------------------------------------
 	// ALLOCATION
@@ -443,64 +433,67 @@ int cpu_allocation(int flg_mode, INDEX& nimages, INDEX& dimy, INDEX& dimx, INDEX
 	int rankdim[2];
 	rankdim[0] = (int)(dimy); rankdim[1] = (int)(dimx); 
 	// this one must  be allocated like this
-	dev_fft_cpu = (FFTW_COMPLEX*)(fftw_malloc(s_fft.memory_tot ));
+	ctx.dev_fft_cpu = (FFTW_COMPLEX*)(fftw_malloc(ctx.s_fft.memory_tot ));
 	
 	fftw_init_threads();
-	fftw_plan_with_nthreads(useri.nthread);
+	ctx.fftw_threads = true;
+	fftw_plan_with_nthreads(ctx.ui.nthread);
 	#if (FFTW_TYPE == FFTW_TYPE_FLOAT)
-	 plan = fftwf_plan_dft(2, rankdim, dev_fft_cpu, dev_fft_cpu, FFTW_FORWARD, FFTW_PATIENT);
+	 ctx.fftw_plan_img = fftwf_plan_dft(2, rankdim, ctx.dev_fft_cpu, ctx.dev_fft_cpu, FFTW_FORWARD, FFTW_PATIENT);
 	#elif (FFTW_TYPE == FFTW_TYPE_DOUBLE)
-	 //plan = fftw_plan_dft(2, rankdim, dev_fft_cpu, dev_fft_cpu, FFTW_FORWARD, FFTW_PATIENT);
-	 plan = fftw_plan_dft(2, rankdim, dev_fft_cpu, dev_fft_cpu, FFTW_FORWARD, FFTW_ESTIMATE);
+	 //plan = fftw_plan_dft(2, rankdim, ctx.dev_fft_cpu, ctx.dev_fft_cpu, FFTW_FORWARD, FFTW_PATIENT);
+	 ctx.fftw_plan_img = fftw_plan_dft(2, rankdim, ctx.dev_fft_cpu, ctx.dev_fft_cpu, FFTW_FORWARD, FFTW_ESTIMATE);
 	#else
 		#error Unknown FFTW type selected
 	#endif
 	
-	dev_radial_lut_cpu = new unsigned int[s_radial_lut.dim];
+	ctx.dev_radial_lut_cpu = new unsigned int[ctx.s_radial_lut.dim];
 
-	dev_image_sot_cpu = new FFTW_COMPLEX[s_fft_images.dim];
-	switch (useri.execution_mode)
+	ctx.dev_image_sot_cpu = new FFTW_COMPLEX[ctx.s_fft_images.dim];
+	switch (ctx.ui.execution_mode)
 	{
 	case DIFFMICRO_MODE_FIFO:
-		dev_images_cpu = new FFTW_COMPLEX[s_fft_images.dim * capacity];
-		dev_power_spectra_cpu = new FFTW_REAL[s_power_spectra.dim * capacity];
-		calc_sizes(1, dim_power_spectrum, capacity, sizeof(CUFFT_COMPLEX), s_fft_images);
-		tot_memory_fft_images = s_fft_images.memory_tot;
-		calc_sizes(1, dim_power_spectrum, capacity, sizeof(STORE_REAL), s_power_spectra);
-		tot_calculation_memory = s_power_spectra.memory_tot;
+		ctx.dev_images_cpu = new FFTW_COMPLEX[ctx.s_fft_images.dim * capacity];
+		ctx.dev_power_spectra_cpu = new FFTW_REAL[ctx.s_power_spectra.dim * capacity];
+		calc_sizes(ctx, 1, dim_power_spectrum, capacity, sizeof(CUFFT_COMPLEX), ctx.s_fft_images);
+		ctx.tot_memory_fft_images = ctx.s_fft_images.memory_tot;
+		calc_sizes(ctx, 1, dim_power_spectrum, capacity, sizeof(STORE_REAL), ctx.s_power_spectra);
+		ctx.tot_calculation_memory = ctx.s_power_spectra.memory_tot;
 		break;
 	case DIFFMICRO_MODE_TIMECORRELATION:
-		dev_images_cpu = new FFTW_COMPLEX[s_time_series.dim * capacity];
-		dev_fft_time_cpu = (FFTW_COMPLEX*)(fftw_malloc(s_fft_time.memory_tot * useri.nthread));
-		dev_corr_cpu = new FFTW_REAL[s_time_series.dim * useri.nthread];
-		dev_power_spectra_cpu = new FFTW_REAL[s_power_spectra.dim];
+		ctx.dev_images_cpu = new FFTW_COMPLEX[ctx.s_time_series.dim * capacity];
+		ctx.dev_fft_time_cpu = (FFTW_COMPLEX*)(fftw_malloc(ctx.s_fft_time.memory_tot * ctx.ui.nthread));
+		ctx.dev_corr_cpu = new FFTW_REAL[ctx.s_time_series.dim * ctx.ui.nthread];
+		ctx.dev_power_spectra_cpu = new FFTW_REAL[ctx.s_power_spectra.dim];
 		#if (FFTW_TYPE == FFTW_TYPE_FLOAT)
-				plantime = new fftwf_plan[useri.nthread];
+				ctx.fftw_plantime = new fftwf_plan[ctx.ui.nthread];
 		#elif (FFTW_TYPE == FFTW_TYPE_DOUBLE)
-				plantime = new fftw_plan[useri.nthread];
+				ctx.fftw_plantime = new fftw_plan[ctx.ui.nthread];
+				ctx.fftw_plantime_n = 0;
 		#else
 		#error Unknown FFTW type selected
 		#endif
-		rankdim[0] = s_fft_time.dim;
+		rankdim[0] = ctx.s_fft_time.dim;
 		fftw_plan_with_nthreads(1);
-		for (i = 0; i < useri.nthread; ++i)
+		for (i = 0; i < ctx.ui.nthread; ++i)
 		{
 		#if (FFTW_TYPE == FFTW_TYPE_FLOAT)
-				plantime[i] = fftwf_plan_dft(1, rankdim, dev_fft_cpu, dev_fft_cpu, FFTW_FORWARD, FFTW_PATIENT);
+				ctx.fftw_plantime[i] = fftwf_plan_dft(1, rankdim, ctx.dev_fft_cpu, ctx.dev_fft_cpu, FFTW_FORWARD, FFTW_PATIENT);
 		#elif (FFTW_TYPE == FFTW_TYPE_DOUBLE)
-				//plan = fftw_plan_dft(1, rankdim, dev_fft_cpu, dev_fft_cpu, FFTW_FORWARD, FFTW_PATIENT);
-				plantime[i] = fftw_plan_dft(1, rankdim,
-					&(dev_fft_time_cpu[i * s_fft_time.dim]), &(dev_fft_time_cpu[i * s_fft_time.dim]),
+				//plan = fftw_plan_dft(1, rankdim, ctx.dev_fft_cpu, ctx.dev_fft_cpu, FFTW_FORWARD, FFTW_PATIENT);
+				ctx.fftw_plantime[i] = fftw_plan_dft(1, rankdim,
+					&(ctx.dev_fft_time_cpu[i * ctx.s_fft_time.dim]), &(ctx.dev_fft_time_cpu[i * ctx.s_fft_time.dim]),
 					FFTW_FORWARD, FFTW_ESTIMATE);
 		#else
 		#error Unknown FFTW type selected
 		#endif
+				ctx.fftw_plantime_n = i + 1;
 		}
-		calc_sizes(1, nimages, capacity, sizeof(FFTW_COMPLEX), s_time_series);
-		tot_memory_fft_images = s_time_series.memory_tot;
+		calc_sizes(ctx, 1, nimages, capacity, sizeof(FFTW_COMPLEX), ctx.s_time_series);
+		ctx.tot_memory_fft_images = ctx.s_time_series.memory_tot;
 
-		calc_sizes(1, dimtimeseries_zeropadding, useri.nthread, sizeof(CUFFT_COMPLEX), s_fft_time);
-		tot_calculation_memory = s_fft_time.memory_tot;
+		calc_sizes(ctx, 1, dimtimeseries_zeropadding, ctx.ui.nthread, sizeof(CUFFT_COMPLEX), ctx.s_fft_time);
+		ctx.tot_calculation_memory = ctx.s_fft_time.memory_tot;
 
 		break;
 	default:
@@ -512,92 +505,96 @@ int cpu_allocation(int flg_mode, INDEX& nimages, INDEX& dimy, INDEX& dimx, INDEX
 
 	
 
-	for (i = 0; i < s_radial_lut.dim; ++i)
-		dev_radial_lut_cpu[i] = ram_radial_lut[i];
+	for (i = 0; i < ctx.s_radial_lut.dim; ++i)
+		ctx.dev_radial_lut_cpu[i] = ram_radial_lut[i];
 
-	n_capacity = capacity;
+	ctx.n_capacity = capacity;
 
 	if(capacity == 0)	return 1;
 	return 0;
 }
 
-void cpu_free_pointers()
+void cpu_free_pointers(dm_context &ctx)
 {
-	if (NULL != dev_im_cpu)
+	if (NULL != ctx.dev_im_cpu)
 	{
-		delete[] dev_im_cpu;
-		dev_im_cpu = NULL;
+		delete[] ctx.dev_im_cpu;
+		ctx.dev_im_cpu = NULL;
 	}
-	if(NULL != dev_fft_cpu)
+	if(NULL != ctx.dev_fft_cpu)
 	{
-		fftw_free(dev_fft_cpu);
-		dev_fft_cpu = NULL;
+		fftw_free(ctx.dev_fft_cpu);
+		ctx.dev_fft_cpu = NULL;
 	}
-	if (NULL != dev_fft_time_cpu)
+	if (NULL != ctx.dev_fft_time_cpu)
 	{
-		fftw_free(dev_fft_time_cpu);
-		dev_fft_time_cpu = NULL;
+		fftw_free(ctx.dev_fft_time_cpu);
+		ctx.dev_fft_time_cpu = NULL;
 	}
-	if (NULL != dev_corr_cpu)
+	if (NULL != ctx.dev_corr_cpu)
 	{
-		delete[] dev_corr_cpu;
-		dev_corr_cpu = NULL;
+		delete[] ctx.dev_corr_cpu;
+		ctx.dev_corr_cpu = NULL;
 	}
-	if(NULL != dev_images_cpu)
+	if(NULL != ctx.dev_images_cpu)
 	{
-		delete[] dev_images_cpu;
-		dev_images_cpu = NULL;
+		delete[] ctx.dev_images_cpu;
+		ctx.dev_images_cpu = NULL;
 	}
-	if (NULL != dev_image_sot_cpu)
+	if (NULL != ctx.dev_image_sot_cpu)
 	{
-		delete[] dev_image_sot_cpu;
-		dev_image_sot_cpu = NULL;
+		delete[] ctx.dev_image_sot_cpu;
+		ctx.dev_image_sot_cpu = NULL;
 	}
-	if (NULL != dev_power_spectra_cpu)
+	if (NULL != ctx.dev_power_spectra_cpu)
 	{
-		delete[] dev_power_spectra_cpu;
-		dev_power_spectra_cpu = NULL;
+		delete[] ctx.dev_power_spectra_cpu;
+		ctx.dev_power_spectra_cpu = NULL;
 	}
-	if (NULL != dev_radial_lut_cpu)
+	if (NULL != ctx.dev_radial_lut_cpu)
 	{
-		delete[] dev_radial_lut_cpu;
-		dev_radial_lut_cpu = NULL;
+		delete[] ctx.dev_radial_lut_cpu;
+		ctx.dev_radial_lut_cpu = NULL;
 	}
 
 }
 
-void cpu_deallocation()
+void cpu_deallocation(dm_context &ctx)
 {
-	cpu_free_pointers();
+	cpu_free_pointers(ctx);
 	#if (FFTW_TYPE == FFTW_TYPE_FLOAT)
-	 	fftwf_destroy_plan(plan);
+	 	if (NULL != ctx.fftw_plan_img) fftwf_destroy_plan(ctx.fftw_plan_img);
 	#elif (FFTW_TYPE == FFTW_TYPE_DOUBLE)
-	 	fftw_destroy_plan(plan);
+	 	if (NULL != ctx.fftw_plan_img) fftw_destroy_plan(ctx.fftw_plan_img);
 	#else
 		#error Unknown CUDA type selected
 	#endif
 
-	if (NULL != plantime)
+	ctx.fftw_plan_img = NULL;
+
+	if (NULL != ctx.fftw_plantime)
 	{
-		for (INDEX i = 0; i < useri.nthread; ++i)
+		for (INDEX i = 0; i < ctx.fftw_plantime_n; ++i)
 		{
 			#if (FFTW_TYPE == FFTW_TYPE_FLOAT)
-						fftwf_destroy_plan(plantime[i]);
+						fftwf_destroy_plan(ctx.fftw_plantime[i]);
 			#elif (FFTW_TYPE == FFTW_TYPE_DOUBLE)
-						fftw_destroy_plan(plantime[i]);
+						fftw_destroy_plan(ctx.fftw_plantime[i]);
 			#else
 			#error Unknown CUDA type selected
 			#endif
 		}
-		delete[] plantime;
-		plantime = NULL;
+		delete[] ctx.fftw_plantime;
+		ctx.fftw_plantime = NULL;
+		ctx.fftw_plantime_n = 0;
 	}
 
-	fftw_cleanup_threads();
+	if (ctx.fftw_threads) fftw_cleanup_threads();
+	ctx.fftw_threads = false;
 }
 
 
-int image_to_dev_cpu(SIGNED_INDEX ind_fifo, MY_REAL &mean, unsigned short *im, bool flg_debug)
+int image_to_dev_cpu(dm_context &ctx, SIGNED_INDEX ind_fifo, MY_REAL &mean, unsigned short *im, bool flg_debug)
 {
 	FFTW_COMPLEX* dev_store_ptr;
 	int ret = 0;
@@ -605,27 +602,27 @@ int image_to_dev_cpu(SIGNED_INDEX ind_fifo, MY_REAL &mean, unsigned short *im, b
 
 	// selecting the correct memory area
 	if (0 > ind_fifo)
-		dev_store_ptr = dev_image_sot_cpu;
+		dev_store_ptr = ctx.dev_image_sot_cpu;
 	else
-		dev_store_ptr = &(dev_images_cpu[ind_fifo * s_fft_images.dim]);
+		dev_store_ptr = &(ctx.dev_images_cpu[ind_fifo * ctx.s_fft_images.dim]);
 
-	time_fft_norm.start();
+	ctx.time_fft_norm.start();
 
 	// from image to complex matrix
-	short_to_real_with_gain_cpu(useri.nthread, s_load_image.dim, im, (FFTW_REAL)(one_over_fft_norm_cpu / 65536.), dev_fft_cpu);
+	short_to_real_with_gain_cpu(ctx.ui.nthread, ctx.s_load_image.dim, im, (FFTW_REAL)(ctx.one_over_fft_norm_cpu / 65536.), ctx.dev_fft_cpu);
 	
 	// FFT execution
 	#if (FFTW_TYPE == FFTW_TYPE_FLOAT)
-	 fftwf_execute(plan);
+	 fftwf_execute(ctx.fftw_plan_img);
 	#elif (FFTW_TYPE == FFTW_TYPE_DOUBLE)
-	 fftw_execute(plan);
+	 fftw_execute(ctx.fftw_plan_img);
 	#else
 		#error Unknown FFT type selected
 	#endif
 	
 	
 	// normalization
-	mean_tmp = dev_fft_cpu[0][0];
+	mean_tmp = ctx.dev_fft_cpu[0][0];
 
 	mean = mean_tmp;
 	if(mean < 0.000000000000001)
@@ -637,30 +634,30 @@ int image_to_dev_cpu(SIGNED_INDEX ind_fifo, MY_REAL &mean, unsigned short *im, b
 	mean_tmp =	(FFTW_REAL)(1./mean_tmp);
 
 	//for(int i=0; i<100000; ++i)
-	//gain_complex_cpu(useri.nthread, s_fft_images.dim, dev_fft_cpu, mean_tmp, dev_store_ptr);
-	gaincomplexlut_cpu(s_fft_images.dim, dev_radial_lut_cpu, dev_fft_cpu, mean_tmp, dev_store_ptr);
+	//gain_complex_cpu(ctx.ui.nthread, ctx.s_fft_images.dim, ctx.dev_fft_cpu, mean_tmp, dev_store_ptr);
+	gaincomplexlut_cpu(ctx.s_fft_images.dim, ctx.dev_radial_lut_cpu, ctx.dev_fft_cpu, mean_tmp, dev_store_ptr);
 
-	time_fft_norm.stop();
+	ctx.time_fft_norm.stop();
 
-	++n_computed_fft;
+	++ctx.n_computed_fft;
 
 	return ret;
 }
 
-void copy_power_spectra_from_dev_cpu(STORE_REAL* power_spectrum_r)
+void copy_power_spectra_from_dev_cpu(dm_context &ctx, STORE_REAL* power_spectrum_r)
 {
 	INDEX i, dim;
-	dim = s_power_spectra.dim * s_power_spectra.numerosity;
+	dim = ctx.s_power_spectra.dim * ctx.s_power_spectra.numerosity;
 	for (i = 0; i < dim; ++i)
 	{
-		power_spectrum_r[i] = dev_power_spectra_cpu[i];
+		power_spectrum_r[i] = ctx.dev_power_spectra_cpu[i];
 	}
 }
 
-void diff_power_spectrum_to_avg_cpu_cpu(FFTW_REAL coef1, FFTW_REAL coef2, INDEX j, INDEX ind_dist)
+void diff_power_spectrum_to_avg_cpu_cpu(dm_context &ctx, FFTW_REAL coef1, FFTW_REAL coef2, INDEX j, INDEX ind_dist)
 {
-	diff_power_spectrum_to_avg_cpu(useri.nthread, s_power_spectra.dim, &(dev_images_cpu[j * s_fft_images.dim]), dev_image_sot_cpu,
-		coef1, coef2, &(dev_power_spectra_cpu[ind_dist * s_power_spectra.dim]));
-	//(s_power_spectra.dim, &(dev_images_gpu[j * s_fft_images.dim]), dev_image_sot_gpu, coef1, coef2, &(dev_power_spectra_gpu[ind_dist * s_power_spectra.dim]));
+	diff_power_spectrum_to_avg_cpu(ctx.ui.nthread, ctx.s_power_spectra.dim, &(ctx.dev_images_cpu[j * ctx.s_fft_images.dim]), ctx.dev_image_sot_cpu,
+		coef1, coef2, &(ctx.dev_power_spectra_cpu[ind_dist * ctx.s_power_spectra.dim]));
+	//(ctx.s_power_spectra.dim, &(dev_images_gpu[j * ctx.s_fft_images.dim]), dev_image_sot_gpu, coef1, coef2, &(dev_power_spectra_gpu[ind_dist * ctx.s_power_spectra.dim]));
 };
 

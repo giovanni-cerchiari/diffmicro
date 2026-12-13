@@ -48,6 +48,7 @@ Computes the structure function in time correlation mode on the GPU and produces
 as the original path: image_mean[nimages], azh_avgs[nimages * dimr] (if useri.flg_write_azimuthal_avg)
 and the power spectrum files (if useri.flg_write_power_spectra). Returns false on error.
 */
-bool calc_power_spectra_timecorr_gpu(INDEX dimy, INDEX dimx, INDEX nimages, STORE_REAL* image_mean, INDEX dimr, MY_REAL* azh_avgs);
+struct dm_context;
+bool calc_power_spectra_timecorr_gpu(dm_context &ctx, INDEX dimy, INDEX dimx, INDEX nimages, STORE_REAL* image_mean, INDEX dimr, MY_REAL* azh_avgs);
 
 #endif

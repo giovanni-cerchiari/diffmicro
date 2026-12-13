@@ -52,9 +52,11 @@ EXIT CODES (also without --progress)
   3 stopped by the user (SIGINT/SIGTERM; on Windows Ctrl-C / Ctrl-Break).
 
 STOP
-SIGINT and SIGTERM (Windows: CTRL_C_EVENT, CTRL_BREAK_EVENT through SetConsoleCtrlHandler) only set a flag. The flag is
-checked at safe points (per image or per batch of each computation path). When it is found set, the program removes
-the temporary files of the run (see OUTPUT FILES), writes "@done status=stopped" and exits with code 3.
+SIGINT and SIGTERM (Windows: CTRL_C_EVENT, CTRL_BREAK_EVENT through SetConsoleCtrlHandler) only set a flag (the stop
+flag of the run, run_control::stop_flag; a program running the engine in a thread sets the same flag through
+dm::engine::request_stop). The flag is checked at safe points (per image or per batch of each computation path). When
+it is found set, the run removes its temporary files (see OUTPUT FILES), writes "@done status=stopped" and ends with
+code 3.
 A second signal while the first one is being handled terminates the program at once (default action), and so does a
 signal that arrives before the handlers exist. They are installed first thing in main(), and on Linux (ELF) already
 from the .preinit_array of the executable, before the constructors of the shared libraries; what remains is the time
@@ -84,9 +86,16 @@ next run with the same configuration overwrites them, and they can be deleted at
 #ifndef _DIFFMICRO_PROGRESS_H_
 #define _DIFFMICRO_PROGRESS_H_
 
+#include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
+#include <functional>
+#include <iostream>
+#include <map>
+#include <mutex>
 #include <string>
+#include <vector>
 
 enum diffmicro_exit_code
 {
@@ -99,48 +108,108 @@ enum diffmicro_exit_code
 /*!Version string: git describe of the sources at build time (CMake build), else DIFFMICRO_VERSION_BASE.*/
 const char* diffmicro_version();
 
-/*!Enables the '@' lines (option --progress). Without it all progress_* functions write nothing.*/
-void progress_enable(bool flg);
-bool progress_enabled();
+/*!
+Run control of one run (member rc of dm_context, diffmicro_context.h): where the text goes, the '@' lines, the
+progress state, the output files of the run and the stop request. Before, these were global (one run per process).
+
+The members marked "settings" are set before the run; the others are the state of the run.
+The progress functions and the file registry are thread safe (worker threads of a run may call them).
+*/
+struct run_control
+{
+	//---- settings
+	/*!standard output and error of the run (std::cout / std::cerr for the command-line program)*/
+	std::ostream *out = &std::cout;
+	std::ostream *err = &std::cerr;
+	/*!write the '@' lines on *out (option --progress)*/
+	bool progress_lines = false;
+	/*!stop request: the run ends at its next safe point when *stop_flag is true (nullptr: never). The command-line
+	program sets it from its SIGINT / SIGTERM handler, the engine from engine::request_stop.*/
+	const std::atomic<bool> *stop_flag = nullptr;
+	/*!optional receivers of the protocol events (also without progress_lines); called with the progress mutex held
+	(they must not call back into the run control), from the thread that reports the event*/
+	std::function<void(const std::string &stage, std::uint64_t done, std::uint64_t total)> on_progress;
+	std::function<void(const std::string &kind, const std::string &file)> on_result;
+	std::function<void(const std::string &msg)> on_error;
+	std::function<void(const std::string &status)> on_done;
+
+	//---- state of the run
+	struct stage_state
+	{
+		bool started = false;
+		bool finished = false;
+		std::uint64_t last_done = 0;
+	};
+	/*!one '@' line at a time, and the stage table*/
+	std::mutex mutex;
+	std::map<std::string, stage_state> stages;
+	std::chrono::steady_clock::time_point last_line;
+	/*!files of the run (see OUTPUT FILES above)*/
+	struct output_entry
+	{
+		std::string kind;  // @result kind
+		std::string final_name;
+		std::string temp_name;
+	};
+	std::mutex files_mutex;
+	std::vector<output_entry> outputs;   // registered outputs not yet renamed
+	std::vector<std::string> temps;      // temporary working files (_partial.tmp) still present
+	size_t committed = 0;                // outputs renamed to their final names
+	/*!the run has ended (run_end_cleanup): no file can be created any more*/
+	bool closed = false;
+};
+
+/*!
+The end of a run before its normal end, thrown by run_exit / run_fail / run_checkpoint and caught by the function that
+runs the computation (diffmicro_run, power_spectra.h), which then calls run_end_cleanup. It is not derived from
+std::exception, so that no "catch (std::exception&)" of the computation can take it. Thrown only by the thread that
+runs the computation (worker threads report errors to it; they are joined before the exception leaves their scope).
+*/
+struct run_end
+{
+	int code;
+	/*!message for std::cerr and @error ("" for none)*/
+	std::string msg;
+};
 
 /*!Progress of a stage (rate limited, see the file comment). Thread safe.*/
-void progress_update(const char* stage, std::uint64_t done, std::uint64_t total);
+void progress_update(run_control &rc, const char* stage, std::uint64_t done, std::uint64_t total);
 /*!Last line of a stage: done = total (written once per stage).*/
-void progress_finish(const char* stage, std::uint64_t total);
+void progress_finish(run_control &rc, const char* stage, std::uint64_t total);
 /*!An output file has been written.*/
-void progress_result(const char* kind, const std::string& file);
-/*!The reason of a failure (only the '@error' line: the caller writes the message to std::cerr as usual).*/
-void progress_error(const std::string& msg);
+void progress_result(run_control &rc, const char* kind, const std::string& file);
+/*!The reason of a failure (only the '@error' line: the caller writes the message to the error stream as usual).*/
+void progress_error(run_control &rc, const std::string& msg);
 /*!Last line of the run.*/
-void progress_done(const char* status);
+void progress_done(run_control &rc, const char* status);
 
-/*!Installs the SIGINT/SIGTERM (Windows: console control) handlers that request a stop.*/
-void stop_handlers_install();
 /*!true once a stop has been requested.*/
-bool stop_requested();
+bool stop_requested(const run_control &rc);
 
 /*!Temporary name of the output file final_name: final_name + ".part".*/
 std::string output_temp_name(const std::string& final_name);
 /*!Creates (truncates) the temporary file of the output final_name and opens it with mode ("wb", or "w" for text files),
-and registers it for outputs_commit (kind: the @result kind) and for removal by run_exit. NULL if it cannot be opened.
-Thread safe. A file registered twice is committed once.*/
-FILE* output_open(const char* kind, const std::string& final_name, const char* mode);
+and registers it for outputs_commit (kind: the @result kind) and for removal by run_end_cleanup. NULL if it cannot be
+opened. Thread safe. A file registered twice is committed once.*/
+FILE* output_open(run_control &rc, const char* kind, const std::string& final_name, const char* mode);
 /*!Writes text to the output final_name through output_open (text mode). false on failure.*/
-bool output_write_text(const char* kind, const std::string& final_name, const std::string& text);
+bool output_write_text(run_control &rc, const char* kind, const std::string& final_name, const std::string& text);
 /*!Opens a temporary working file of the run that is not an output (e.g. *_partial.tmp) and registers it for removal
-by run_exit. NULL if it cannot be opened. Thread safe.*/
-FILE* temp_open(const std::string& name, const char* mode);
+by run_end_cleanup. NULL if it cannot be opened. Thread safe.*/
+FILE* temp_open(run_control &rc, const std::string& name, const char* mode);
 /*!Removes a temporary working file opened with temp_open and forgets it.*/
-void temp_remove(const std::string& name);
+void temp_remove(run_control &rc, const std::string& name);
 /*!End of a successful run: renames every registered output to its final name (registration order, the log last),
-writes @result for each one, removes any temporary working file left. A failed rename ends the program with code 2.*/
-void outputs_commit();
-/*!Safe point: exits with code 3 if a stop was requested.*/
-void run_checkpoint();
-/*!Ends the program: removes the temporary files of the run (codes 2 and 3), writes @error / @done, flushes, exits with code.
-msg (may be empty) goes to std::cerr and to @error.*/
+writes @result for each one, removes any temporary working file left. A failed rename ends the run with code 2.*/
+void outputs_commit(run_control &rc);
+/*!Safe point: ends the run with code 3 (throws run_end) if a stop was requested.*/
+void run_checkpoint(run_control &rc);
+/*!Ends the run with code (throws run_end); msg (may be empty) goes to the error stream and to @error.*/
 [[noreturn]] void run_exit(int code, const std::string& msg);
 /*!Runtime error (code 2).*/
 [[noreturn]] void run_fail(const std::string& msg);
+/*!After a run_end: removes the temporary files of the run (codes 2 and 3), writes the message, @error and @done,
+flushes the streams. Returns the exit code. After it no file of the run can be created (output_open / temp_open fail).*/
+int run_end_cleanup(run_control &rc, int code, const std::string& msg);
 
 #endif

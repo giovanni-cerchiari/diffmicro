@@ -27,8 +27,6 @@ This file is part of diffmicro.
 
 #include "radial_storage_lut.h"
 
-INDEX dim_radial_lut(0);
-unsigned int *ram_radial_lut;
 
 bool comp_radial_storage_lut_struct(radial_storage_lut_struct &f1, radial_storage_lut_struct &f2)
 {

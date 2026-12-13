@@ -43,10 +43,7 @@ tranform makes those corners redoundant.
 #include "global_define.h"
 #include "my_math.h"
 
-/*!Length of ram_radial_lut array*/
-extern INDEX dim_radial_lut;
-/*!memory area to store the radial look up table in CPU RAM*/
-extern unsigned int *ram_radial_lut;
+/*!The table of a run and its length are members of dm_context (ram_radial_lut, dim_radial_lut).*/
 
 /*!
 This struct associates the index of the Fourier transform matrix to the wavenumber. Here the wavenumber is

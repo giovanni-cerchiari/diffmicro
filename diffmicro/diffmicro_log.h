@@ -43,34 +43,14 @@ fuctions for diffmicro.exe application
 #include "correlation.h"
 
 
-extern stopwatch time_reading_from_disk;
-extern stopwatch time_writing_on_disk;
-extern stopwatch time_from_host_to_device;
-extern stopwatch time_from_device_to_host;
-extern stopwatch time_fft_norm;
-extern stopwatch time_differences;
-extern stopwatch time_azh_avg;
-extern stopwatch general_stw;
-extern stopwatch time_time_correlation;
-extern stopwatch time_reshuffling_memory;
-
-
-extern unsigned long n_computed_fft;
-extern unsigned long n_computed_diff;
-extern unsigned long n_groups_reload;
-extern unsigned long radial_lut_length;
-extern unsigned long n_capacity;
-
-extern unsigned long tot_memory_fft_images;
-extern unsigned long tot_calculation_memory;
-
-extern unsigned char *execution_map;
+// The timers and counters of the log (time_reading_from_disk, ..., n_computed_fft, ..., execution_map) are members of
+// dm_context (diffmicro_context.h).
 
 /*!This function must be called at the beginning of the program to initialize the log enviroment of diffmicro.*/
-void init_log(INDEX dimtime);
+void init_log(dm_context &ctx, INDEX dimtime);
 /*This function prints the log of the execution on a output stream.*/
-void print_log(std::ostream &out, INDEX &dimy, INDEX &dimx);
+void print_log(dm_context &ctx, std::ostream &out, INDEX &dimy, INDEX &dimx);
 /*!This function must be called at the beginning of the program to free the memory of the log enviroment of diffmicro.*/
-void close_log();
+void close_log(dm_context &ctx);
 
 #endif

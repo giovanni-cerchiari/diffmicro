@@ -222,8 +222,8 @@ bool diffmicro_config_window::all_setted()
 
 	if (0 == status)
 	{
-		useri.flg_start = false;
-		set_bool(FLG_START, useri.flg_start);
+		ui->flg_start = false;
+		set_bool(FLG_START, ui->flg_start);
 		return false;
 	}
 	else

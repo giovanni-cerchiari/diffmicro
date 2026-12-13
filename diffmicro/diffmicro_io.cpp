@@ -36,12 +36,11 @@ This functions and classes are written for diffmicro.exe application.
 #include "stdafx.h"
 #include "diffmicro_io.h"
 #include "diffmicro_progress.h"
+#include "diffmicro_context.h"
 #include <opencv2/core.hpp>
 #include <opencv2/imgcodecs.hpp>
 #include <cstdio>
 
-
-diffmicro_user_interface useri;
 
 diffmicro_user_interface::diffmicro_user_interface()
 {
@@ -80,7 +79,7 @@ diffmicro_user_interface::~diffmicro_user_interface()
 
 
 
-void write_power_spectra(INDEX start_dist, INDEX npw, INDEX dimy, INDEX dimx, STORE_REAL power_spectra[])
+void write_power_spectra(dm_context &ctx, INDEX start_dist, INDEX npw, INDEX dimy, INDEX dimx, STORE_REAL power_spectra[])
 {
 	INDEX i;
 	INDEX dim = dimx * dimy;
@@ -88,22 +87,11 @@ void write_power_spectra(INDEX start_dist, INDEX npw, INDEX dimy, INDEX dimx, ST
 
 	for(i=0; i<npw; ++i)
 		{
-			filename = useri.power_spectra_filename + convert_to_string(start_dist + i) + ".mat";
+			filename = ctx.ui.power_spectra_filename + convert_to_string(start_dist + i) + ".mat";
 			// temporary name until the end of the run (@result written by outputs_commit)
-			if (false == write_mat_to_file("spectra", filename, dimy, dimx, &(power_spectra[i * dim])))
+			if (false == write_mat_to_file(ctx.rc, "spectra", filename, dimy, dimx, &(power_spectra[i * dim])))
 				run_fail("cannot write the spectrum file " + output_temp_name(filename));
 		}
-}
-
-// size and depth of the first image of the series (load_image_reset_reference)
-static bool s_ref_image_set = false;
-static int s_ref_image_rows = 0, s_ref_image_cols = 0;
-static size_t s_ref_image_elem = 0;
-static std::string s_ref_image_file;
-
-void load_image_reset_reference()
-{
-	s_ref_image_set = false;
 }
 
 static std::string image_geometry_text(int cols, int rows, size_t elem)
@@ -113,27 +101,27 @@ static std::string image_geometry_text(int cols, int rows, size_t elem)
 
 /*!8 or 16-bit unsigned grayscale only: colour (3 / 4 channels, palette PNG), grey + alpha, signed, 32-bit and
 floating-point images are refused with a message naming the file (no conversion).*/
-static bool image_type_supported(const std::string &filename, const cv::Mat &img_cv)
+static bool image_type_supported(std::ostream &err, const std::string &filename, const cv::Mat &img_cv)
 {
 	const char *depth_name[] = { "8-bit unsigned", "8-bit signed", "16-bit unsigned", "16-bit signed", "32-bit signed integer",
 		"32-bit floating-point", "64-bit floating-point", "16-bit floating-point" };
 	const int depth = img_cv.depth();
 	if (1 != img_cv.channels())
 	{
-		std::cerr << "error : image " << filename << " has " << img_cv.channels() << " channels (colour, palette or grey + alpha image)"
+		err << "error : image " << filename << " has " << img_cv.channels() << " channels (colour, palette or grey + alpha image)"
 			<< " : only 8 and 16-bit unsigned grayscale images are supported, convert the series to grayscale first" << std::endl;
 		return false;
 	}
 	if ((CV_8U != depth) && (CV_16U != depth))
 	{
-		std::cerr << "error : image " << filename << " has " << ((depth >= 0 && depth < 8) ? depth_name[depth] : "unknown")
+		err << "error : image " << filename << " has " << ((depth >= 0 && depth < 8) ? depth_name[depth] : "unknown")
 			<< " pixels : only 8 and 16-bit unsigned grayscale images are supported" << std::endl;
 		return false;
 	}
 	return true;
 }
 
-bool load_image(std::string &filename, INDEX &dimy, INDEX &dimx, bool read_im, unsigned short im[], bool flg_display)
+bool load_image(dm_image_reference &ref, std::ostream &err, const std::string &filename, INDEX &dimy, INDEX &dimx, bool read_im, unsigned short im[])
 {
 	INDEX i, j;
 	cv::Mat img_cv;
@@ -143,18 +131,18 @@ bool load_image(std::string &filename, INDEX &dimy, INDEX &dimx, bool read_im, u
 
 	if (!img_cv.data)                              // Check for invalid input
 	{
-		std::cerr << "Could not open or find image : " << filename << std::endl;
+		err << "Could not open or find image : " << filename << std::endl;
 		return false;
 	}
-	if (false == image_type_supported(filename, img_cv)) return false;
+	if (false == image_type_supported(err, filename, img_cv)) return false;
 
-	if (false == s_ref_image_set)
+	if (false == ref.set)
 	{
-		s_ref_image_set = true;
-		s_ref_image_rows = img_cv.rows;
-		s_ref_image_cols = img_cv.cols;
-		s_ref_image_elem = img_cv.elemSize();
-		s_ref_image_file = filename;
+		ref.set = true;
+		ref.rows = img_cv.rows;
+		ref.cols = img_cv.cols;
+		ref.elem = img_cv.elemSize();
+		ref.file = filename;
 	}
 
 	dimx = img_cv.cols;
@@ -164,15 +152,15 @@ bool load_image(std::string &filename, INDEX &dimy, INDEX &dimx, bool read_im, u
 		// im[] has the size of the first image: anything else would be written past its end (or not at all)
 		if ((1 != img_cv.elemSize()) && (2 != img_cv.elemSize()))
 		{
-			std::cerr << "error : image " << filename << " has " << 8 * img_cv.elemSize()
+			err << "error : image " << filename << " has " << 8 * img_cv.elemSize()
 				<< " bit per pixel : only 8 and 16 bit grayscale images are supported" << std::endl;
 			return false;
 		}
-		if ((img_cv.rows != s_ref_image_rows) || (img_cv.cols != s_ref_image_cols) || (img_cv.elemSize() != s_ref_image_elem))
+		if ((img_cv.rows != ref.rows) || (img_cv.cols != ref.cols) || (img_cv.elemSize() != ref.elem))
 		{
-			std::cerr << "error : image " << filename << " is " << image_geometry_text(img_cv.cols, img_cv.rows, img_cv.elemSize())
-				<< ", the first image of the series (" << s_ref_image_file << ") is "
-				<< image_geometry_text(s_ref_image_cols, s_ref_image_rows, s_ref_image_elem)
+			err << "error : image " << filename << " is " << image_geometry_text(img_cv.cols, img_cv.rows, img_cv.elemSize())
+				<< ", the first image of the series (" << ref.file << ") is "
+				<< image_geometry_text(ref.cols, ref.rows, ref.elem)
 				<< " : all the images must have the same size and depth" << std::endl;
 			return false;
 		}
@@ -189,13 +177,12 @@ bool load_image(std::string &filename, INDEX &dimy, INDEX &dimx, bool read_im, u
 			for (i = 0; i < img_cv.cols; ++i)
 				im[j * dimx + i] = *((unsigned short*)(&(img_cv.data[j * img_cv.step[0] + i * img_cv.step[1]])));
 	}
-	if (true == flg_display) display_read(im);
 	return true;
 }
 
 
 
-bool diffmicro_user_interface::write_time_sequence_to_file()
+bool diffmicro_user_interface::write_time_sequence_to_file(run_control &rc)
 {
 	INDEX i, dim, j;
 	std::ostringstream fout;
@@ -218,6 +205,6 @@ bool diffmicro_user_interface::write_time_sequence_to_file()
 	}
 
 	// temporary name until the end of the run (outputs_commit)
-	return output_write_text("time_sequence", time_sequence_filename, fout.str());
+	return output_write_text(rc, "time_sequence", time_sequence_filename, fout.str());
 }
 

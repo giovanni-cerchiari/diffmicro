@@ -181,8 +181,12 @@ class diffmicro_user_interface
 		INDEX n_files_in_folder;
 
 
-		/*!writes <name>_time_sequence.txt. Returns false if the file cannot be written.*/
-		bool write_time_sequence_to_file();
+		/*!writes <name>_time_sequence.txt (output file of the run rc). Returns false if the file cannot be written.*/
+		bool write_time_sequence_to_file(run_control &rc);
+
+		/*!where load() writes its messages (summary, errors and warnings)*/
+		std::ostream *msg_out = &std::cout;
+		std::ostream *msg_err = &std::cerr;
 
 protected:
 
@@ -199,25 +203,23 @@ private:
 
 };
 
-/*!
-this is the global instance for the user interfac that is used in the program
-*/
-extern diffmicro_user_interface useri;
+struct dm_image_reference;
+struct dm_context;
 
 /*!
 This function writes a vector to a binary output file. The data go to the temporary file of filename (output_open),
 which gets its final name at the end of a successful run (outputs_commit). kind: the @result kind.
 */
 template<typename FLOAT>
-bool write_vet_to_file(const char* kind, std::string &filename, INDEX dim, FLOAT vet[])
+bool write_vet_to_file(run_control &rc, const char* kind, std::string &filename, INDEX dim, FLOAT vet[])
 {
 	unsigned short size;
 	FILE *pfile;
 
-	pfile = output_open(kind, filename, "wb");
+	pfile = output_open(rc, kind, filename, "wb");
 	if(NULL == pfile)
 		{
-			std::cerr <<"error attempting to write : "<<output_temp_name(filename)<<std::endl;
+			(*rc.err) <<"error attempting to write : "<<output_temp_name(filename)<<std::endl;
 			return false;
 		}
 
@@ -231,7 +233,7 @@ bool write_vet_to_file(const char* kind, std::string &filename, INDEX dim, FLOAT
 	flg_ok = ((size_t)(dim) == fwrite(vet, sizeof(FLOAT), dim, pfile)) && flg_ok;
 
 	flg_ok = (0 == fclose(pfile)) && flg_ok;
-	if (false == flg_ok) std::cerr << "error writing : " << output_temp_name(filename) << std::endl;
+	if (false == flg_ok) (*rc.err) << "error writing : " << output_temp_name(filename) << std::endl;
 
 	return flg_ok;
 }
@@ -240,17 +242,17 @@ bool write_vet_to_file(const char* kind, std::string &filename, INDEX dim, FLOAT
 This function writes a matrix to a binary output file (temporary name until the end of the run, as write_vet_to_file).
 */
 template<typename FLOAT>
-bool write_mat_to_file(const char* kind, std::string &filename, INDEX dimy, INDEX dimx, FLOAT mat[])
+bool write_mat_to_file(run_control &rc, const char* kind, std::string &filename, INDEX dimy, INDEX dimx, FLOAT mat[])
 {
 	
 	unsigned short size;
 	FILE *pfile;
 
-	pfile = output_open(kind, filename, "wb");
+	pfile = output_open(rc, kind, filename, "wb");
 
 	if(NULL == pfile)
 		{
-			std::cerr <<"error attempting to write : "<<output_temp_name(filename)<<std::endl;
+			(*rc.err) <<"error attempting to write : "<<output_temp_name(filename)<<std::endl;
 			return false;
 		}
 
@@ -266,7 +268,7 @@ bool write_mat_to_file(const char* kind, std::string &filename, INDEX dimy, INDE
 	flg_ok = ((size_t)(dimy * dimx) == fwrite(mat, sizeof(FLOAT), dimy * dimx, pfile)) && flg_ok;
 
 	flg_ok = (0 == fclose(pfile)) && flg_ok;
-	if (false == flg_ok) std::cerr << "error writing : " << output_temp_name(filename) << std::endl;
+	if (false == flg_ok) (*rc.err) << "error writing : " << output_temp_name(filename) << std::endl;
 
 	return flg_ok;
 }
@@ -274,26 +276,27 @@ bool write_mat_to_file(const char* kind, std::string &filename, INDEX dimy, INDE
 /*!Name of the temporary file that stores the partial results of the timeseries analysis for the lag dist.
 It must differ from the names of the final spectrum files (write_power_spectra): with flg_write_power_spectra = 0 these
 temporary files would otherwise remain in the output folder looking like (headerless) spectra.
-They are working files of the run (temp_open): deleted when read back, or by run_exit if the run fails or is stopped.*/
-inline std::string partial_lutpw_filename(INDEX dist)
+They are working files of the run (temp_open): deleted when read back, or by run_end_cleanup if the run fails or is
+stopped. prefix: the spectra prefix of the run (power_spectra_filename).*/
+inline std::string partial_lutpw_filename(const std::string &prefix, INDEX dist)
 {
-	return useri.power_spectra_filename + convert_to_string(dist) + "_partial.tmp";
+	return prefix + convert_to_string(dist) + "_partial.tmp";
 }
 
 /*!This function is used to save the partial results of the timeseries analysis to file*/
 template<typename FLOAT>
-void writeappend_partial_lutpw(INDEX ichunck, INDEX dist, INDEX dimchunck, FLOAT power_spectrum[])
+void writeappend_partial_lutpw(run_control &rc, const std::string &prefix, INDEX ichunck, INDEX dist, INDEX dimchunck, FLOAT power_spectrum[])
 {
 	std::string filename;
 	FILE* pfile;
 
-	filename = partial_lutpw_filename(dist);
+	filename = partial_lutpw_filename(prefix, dist);
 	// if it is the first chunck we create the file, otherwise we append the data
 	// ("wb" truncates: a file left by an interrupted run cannot be mixed with the new data)
 	if (ichunck > 0)
-		pfile = temp_open(filename, "ab");
+		pfile = temp_open(rc, filename, "ab");
 	else
-		pfile = temp_open(filename, "wb");
+		pfile = temp_open(rc, filename, "wb");
 	if (NULL == pfile) run_fail("cannot write the temporary file " + filename);
 
 	const bool flg_ok = ((size_t)(dimchunck) == fwrite(power_spectrum, sizeof(FLOAT), dimchunck, pfile));
@@ -304,12 +307,12 @@ void writeappend_partial_lutpw(INDEX ichunck, INDEX dist, INDEX dimchunck, FLOAT
 /*!This function is used to read back the partial results of the timeseries analysis from file.
 The temporary file is deleted once it has been read.*/
 template<typename FLOAT>
-void read_mergedpartial_lutpw(INDEX dist, INDEX dimlut, FLOAT power_spectrum[])
+void read_mergedpartial_lutpw(run_control &rc, const std::string &prefix, INDEX dist, INDEX dimlut, FLOAT power_spectrum[])
 {
 	std::string filename;
 	FILE* pfile;
 
-	filename = partial_lutpw_filename(dist);
+	filename = partial_lutpw_filename(prefix, dist);
 
 	pfile = fopen(filename.c_str(), "rb");
 	if (NULL == pfile) run_fail("cannot read the temporary file " + filename);
@@ -318,7 +321,7 @@ void read_mergedpartial_lutpw(INDEX dist, INDEX dimlut, FLOAT power_spectrum[])
 		run_fail("the temporary file " + filename + " is shorter than expected");
 
 	fclose(pfile);
-	temp_remove(filename);
+	temp_remove(rc, filename);
 }
 
 
@@ -327,7 +330,7 @@ With the help of : bool write_mat_to_file(std::string &filename, INDEX dimy, IND
 this function writes to file the power spectra stored in power_spectra[].
 The name of the file is fixed and has an increasing index number that starts from start_dist value
 */
-void write_power_spectra(INDEX start_dist, INDEX npw, INDEX dimy, INDEX dimx, STORE_REAL power_spectra[]);
+void write_power_spectra(dm_context &ctx, INDEX start_dist, INDEX npw, INDEX dimy, INDEX dimx, STORE_REAL power_spectra[]);
 
 /*!Load a TIFF or PNG image (8 or 16-bit unsigned grayscale, see dmf::list_image_files) into im[] (unsigned short,
 dimx * dimy) using OpenCV (cv::imread with IMREAD_UNCHANGED: no conversion). Colour, palette, grey + alpha, signed,
@@ -335,11 +338,9 @@ dimx * dimy) using OpenCV (cv::imread with IMREAD_UNCHANGED: no conversion). Col
 The first image loaded after load_image_reset_reference() fixes the size and pixel depth of the series. With
 read_im == true an image of a different size or depth (it would not fit im[]), or with an unsupported depth, is not
 copied: the function prints an error with both sizes and returns false (the callers end the run with code 2).
-Thread safe once the reference is set (only read afterwards).*/
-bool load_image(std::string &filename, INDEX &dimy, INDEX &dimx, bool read_im, unsigned short im[], bool flg_display = false);
-/*!The next image loaded by load_image becomes the reference (size and depth) for the following ones (main, before
-the first image of the run).*/
-void load_image_reset_reference();
+Thread safe once the reference is set (only read afterwards). ref: the reference of the series (dm_context::image_ref,
+a fresh one for each run); err: where the error messages go.*/
+bool load_image(dm_image_reference &ref, std::ostream &err, const std::string &filename, INDEX &dimy, INDEX &dimx, bool read_im, unsigned short im[]);
 
 
 bool get_file_lines_number(std::string filename, INDEX &n_lines);
