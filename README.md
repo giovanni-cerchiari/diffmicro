@@ -66,7 +66,10 @@ Options:
 * `-DDIFFMICRO_BUILD_GUI=ON/OFF`: `diffmicro-gui` and its tests; default ON when Qt 6 is found (needs qtfigure).
 * `-DDIFFMICRO_BUILD_TESTS=ON` (default): `ctest --test-dir build` runs the tests of the format library
   (`tests/format/test_format.cpp`) and, if `-DDIFFMICRO_TESTDATA_DIR=<testdata>` is given (or `../testdata` exists next to
-  the sources), headless runs of the program on `brownian_128` (CPU paths) compared byte by byte with the reference outputs.
+  the sources), headless runs of the program on `brownian_128` (CPU paths) compared byte by byte with the reference outputs,
+  and on Linux `cli_cuda_faults`: CUDA / cuFFT failures injected with an `LD_PRELOAD` library
+  (`tests/cuda_faults/`) in the FIFO GPU and legacy time-correlation GPU paths must end the run with exit code 2 and
+  remove its temporary files (skipped without a usable GPU).
 
 In "time correlation" mode on the GPU a dedicated pipeline is used (`diffmicro/timecorr_gpu.cu`, double precision):
 time-major storage without memory reshuffling, multithreaded image decoding overlapped with the GPU work,

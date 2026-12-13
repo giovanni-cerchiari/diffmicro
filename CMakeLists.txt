@@ -85,6 +85,7 @@ set(CORE_CXX_SOURCES
   ${SRC}/cpp-routine/prep_matrix.cpp
   ${SRC}/cpp-routine/prep_string.cpp
   ${SRC}/cpp-routine/prep_vet.cpp
+  ${SRC}/cuda_check.cpp
   ${SRC}/diffmicro_display.cpp
   ${SRC}/diffmicro_io.cpp
   ${SRC}/diffmicro_io_load.cpp
@@ -258,6 +259,17 @@ if(DIFFMICRO_BUILD_TESTS)
       COMMAND ${CMAKE_COMMAND} -DBIN=$<TARGET_FILE:diffmicro> -DCFG=${DIFFMICRO_TESTDATA_DIR}/cfg_tc_cpu.txt
               -DOUT=${CMAKE_CURRENT_BINARY_DIR}/test_work/cli_check_invalid -DINVALID=1
               -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli_run.cmake)
+    # CUDA / cuFFT failures in the FIFO GPU and legacy time-correlation GPU paths, injected with an LD_PRELOAD library
+    # (Linux; skipped without a usable GPU)
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+      add_library(cuda_fault_shim MODULE tests/cuda_faults/cuda_fault_shim.cpp)
+      target_link_libraries(cuda_fault_shim PRIVATE ${CMAKE_DL_LIBS})
+      add_test(NAME cli_cuda_faults
+        COMMAND ${CMAKE_COMMAND} -DBIN=$<TARGET_FILE:diffmicro> -DSHIM=$<TARGET_FILE:cuda_fault_shim>
+                -DDATA=${DIFFMICRO_TESTDATA_DIR} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/test_work/cli_cuda_faults
+                -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cuda_faults/cli_cuda_faults.cmake)
+      set_tests_properties(cli_cuda_faults PROPERTIES SKIP_REGULAR_EXPRESSION "SKIPPED: no usable CUDA device" TIMEOUT 900)
+    endif()
   endif()
 endif()
 

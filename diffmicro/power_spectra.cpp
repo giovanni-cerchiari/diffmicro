@@ -41,6 +41,7 @@ This functions and classes are written for diffmicro.exe application.
 #include "radial_storage_lut.h"
 #include "timecorr_gpu.h"
 #include "diffmicro_progress.h"
+#include "cuda_check.h"
 #include <atomic>
 #ifdef DIFFMICRO_WITH_MATLAB
 #include <engine.h>
@@ -334,9 +335,14 @@ bool calc_power_spectra(INDEX dimy, INDEX dimx)
 
 	//---------------------------------------------------------------------
 	// cuda allocation
+	// a CUDA error left by an earlier call ends a GPU run (code 2); on CPU it is only reported, as before
+	// (e.g. no CUDA device: cuda_init failed and the run was moved to the CPU)
 	cudaError_t err = cudaGetLastError();
 	if (err != cudaSuccess)
+	{
+		if (HARDWARE_GPU == useri.hardware) DM_CUDA(err);
 		printf("Error: %s\n", cudaGetErrorString(err));
+	}
 
 	// time correlation on GPU: dedicated pipeline (timecorr_gpu.cu) with its own memory management
 	const bool flg_tc_gpu_pipeline = (DIFFMICRO_MODE_TIMECORRELATION == useri.execution_mode) &&
@@ -349,7 +355,10 @@ bool calc_power_spectra(INDEX dimy, INDEX dimx)
 
 	err = cudaGetLastError();
 	if (err != cudaSuccess)
+	{
+		if (HARDWARE_GPU == useri.hardware) DM_CUDA(err);
 		printf("Error: %s\n", cudaGetErrorString(err));
+	}
 
 	//----------------------------------------------------------------
 	// Azimuthal averages initialization

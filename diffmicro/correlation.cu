@@ -36,6 +36,7 @@ This functions are written for diffmicro.exe application.
 */
 
 #include "correlation.h"
+#include "cuda_check.h"
 #include "device_launch_parameters.h"
 #ifdef DIFFMICRO_WITH_OPENCV_GUI
 // debug display of image_to_dev_gpu (flg_debug == true, never used in a normal run)
@@ -304,7 +305,7 @@ void time_series_analysis_gpu() {
 	time_time_correlation.stop();
 
 	time_from_device_to_host.start();
-	cudaMemcpy(dev_images_cpu, dev_images_gpu, s_time_series.memory_tot, cudaMemcpyDeviceToHost);
+	DM_CUDA(cudaMemcpy(dev_images_cpu, dev_images_gpu, s_time_series.memory_tot, cudaMemcpyDeviceToHost));
 	time_from_device_to_host.stop();
 
 	/*timeseriesanalysis_gpu(s_time_series.dim, s_time_series.numerosity, dev_images_gpu, s_fft_time.dim, dev_fft_time_gpu, &tplan, dev_corr_gpu,
@@ -324,8 +325,9 @@ void timeseries_to_lutpw_gpu(INDEX dimcopy, CUFFT_REAL gain, INDEX t, INDEX star
 	//		(FFTW_REAL)(1.0), dev_power_spectra_cpu);
 	complextorealwithgain_gpu<<<mycuda_dim_ii.nbk, mycuda_dim_ii.nth >>>
 		( dimcopy, dev_image_sot_gpu,(FFTW_REAL)(1.0), dev_power_spectra_gpu);
+	DM_CUDA_LAUNCH("complextorealwithgain_gpu");
 
-	cudaMemcpy(ram_power_spectra, dev_power_spectra_gpu, sizeof(CUFFT_REAL)* dimcopy, cudaMemcpyDeviceToHost);
+	DM_CUDA(cudaMemcpy(ram_power_spectra, dev_power_spectra_gpu, sizeof(CUFFT_REAL)* dimcopy, cudaMemcpyDeviceToHost));
 
 
 
@@ -337,6 +339,7 @@ void timeseries_to_lutfft_gpu(INDEX dimcopy, CUFFT_REAL gain, INDEX t, INDEX sta
 
 	cpx_col2row_gain_gpu<<<mycuda_dim_ii.nbk, mycuda_dim_ii.nth >>>(dimcopy, s_time_series.dim, t, dev_images_gpu, gain,
 		(INDEX)(1), starting_freq, dev_image_sot_gpu);
+	DM_CUDA_LAUNCH("cpx_col2row_gain_gpu");
 
 
 }
@@ -349,6 +352,7 @@ void lutfft_to_timeseries_gpu(INDEX dimcopy, CUFFT_REAL gain, INDEX t, INDEX sta
 
 	cpx_row2col_gain_gpu<<<mycuda_dim_i.nbk, mycuda_dim_i.nth >>>(dimcopy, (INDEX)(1), starting_freq, dev_image_sot_gpu, gain,
 		s_time_series.dim, t, dev_images_gpu);
+	DM_CUDA_LAUNCH("cpx_row2col_gain_gpu");
 
 }
 
@@ -434,7 +438,7 @@ int gpu_allocation(int flg_mode, INDEX &nimages, INDEX &dimy, INDEX &dimx, INDEX
 	if(capacity == 0)
 		{
 			std::cerr <<"not enough video card memory for this task"<<std::endl;
-			return false;
+			return 1; // (was "return false", i.e. 0 = success)
 		}
 
 		
@@ -458,11 +462,7 @@ int gpu_allocation(int flg_mode, INDEX &nimages, INDEX &dimy, INDEX &dimx, INDEX
 #error Unknown CUDA type selected
 #endif
 
-	if (cudaSuccess != alloc_status_plan)
-	{
-		std::cerr << "cuda error in inizializing plan for FFT" << std::endl;
-		return 1;
-	}
+	cufft_check_call((cufftResult)(alloc_status_plan), "cufftPlan2d", __FILE__, __LINE__); // plan of the image FFT
 
 	switch (useri.execution_mode)
 	{
@@ -485,6 +485,7 @@ int gpu_allocation(int flg_mode, INDEX &nimages, INDEX &dimy, INDEX &dimx, INDEX
 				capacity_d *= 0.95;
 				capacity_d = std::floor( capacity_d * 0.95);
 				capacity = (INDEX)(capacity_d);
+				if (0 == capacity) break; // even one image does not fit (the loop never ended before)
 				if(CUFFT_SUCCESS == alloc_status_plan) cufftDestroy(plan);
 				if(cudaSuccess == alloc_status_pw) cudaFree(dev_power_spectra_gpu);
 				if(cudaSuccess == alloc_status_im) cudaFree(dev_images_gpu);
@@ -512,7 +513,15 @@ int gpu_allocation(int flg_mode, INDEX &nimages, INDEX &dimy, INDEX &dimx, INDEX
 				alloc_status_imsot = cudaMalloc(&dev_image_sot_gpu, s_fft_images.memory_one);
 
 			}
-		
+		if (0 == capacity)
+		{
+			std::cerr << "not enough video card memory for this task (allocation failed down to 0 images)" << std::endl;
+			return 1;
+		}
+		cufft_check_call((cufftResult)(alloc_status_plan), "cufftPlan2d", __FILE__, __LINE__);
+		// the failed cudaMalloc calls of the trial-and-error loop above are expected: clear their error state, so that
+		// the checks below (DM_CUDA_LAUNCH reads cudaGetLastError) only see errors of the computation
+		(void)(cudaGetLastError());
 
 
 		//----------------------------------------------------------
@@ -523,13 +532,13 @@ int gpu_allocation(int flg_mode, INDEX &nimages, INDEX &dimy, INDEX &dimx, INDEX
 		// this fact is purely experimental and I cannot explain why it happens!!!
 				// CUFFT initialization
 				#if (CUFFT_TYPE == CUFFT_TYPE_FLOAT)
-					cufftExecC2C(plan, dev_fft, dev_fft, CUFFT_FORWARD);
+					DM_CUFFT(cufftExecC2C(plan, dev_fft, dev_fft, CUFFT_FORWARD));
 				#elif (CUFFT_TYPE == CUFFT_TYPE_DOUBLE)
-					cufftExecZ2Z(plan, dev_fft_gpu, dev_fft_gpu, CUFFT_FORWARD);
+					DM_CUFFT(cufftExecZ2Z(plan, dev_fft_gpu, dev_fft_gpu, CUFFT_FORWARD));
 				#else
 					#error Unknown CUDA type selected
 				#endif
-		cudaDeviceSynchronize();
+		DM_CUDA(cudaDeviceSynchronize());
 
 		//----------------------------------------------------------
 		//----------------------------------------------------------
@@ -541,7 +550,7 @@ int gpu_allocation(int flg_mode, INDEX &nimages, INDEX &dimy, INDEX &dimx, INDEX
 
 		calc_sizes(1, dim_power_spectrum, capacity, sizeof(STORE_REAL), s_power_spectra);
 		tot_calculation_memory = s_power_spectra.memory_tot;
-		cudaMemcpy(dev_radial_lut_gpu, ram_radial_lut, s_radial_lut.memory_one, cudaMemcpyHostToDevice);
+		DM_CUDA(cudaMemcpy(dev_radial_lut_gpu, ram_radial_lut, s_radial_lut.memory_one, cudaMemcpyHostToDevice));
 		break;
 
 	case DIFFMICRO_MODE_TIMECORRELATION:
@@ -565,13 +574,9 @@ int gpu_allocation(int flg_mode, INDEX &nimages, INDEX &dimy, INDEX &dimx, INDEX
 #else
 #error Unknown CUDA type selected
 #endif
-		cudaDeviceSynchronize();
+		DM_CUDA(cudaDeviceSynchronize());
 
-		if (cudaSuccess != alloc_status_plan_time)
-		{
-			std::cerr << "cuda error in inizializing plan for FFT" << std::endl;
-			return 1;
-		}
+		cufft_check_call((cufftResult)(alloc_status_plan_time), "cufftPlanMany", __FILE__, __LINE__); // plan of the time-series FFTs
 
 		
 	
@@ -600,6 +605,7 @@ int gpu_allocation(int flg_mode, INDEX &nimages, INDEX &dimy, INDEX &dimx, INDEX
 			capacity_d *= 0.95;
 			capacity_d = std::floor(capacity_d * 0.95);
 			capacity = (INDEX)(capacity_d);
+			if (0 == capacity) break; // even one time series does not fit (the loop never ended before)
 			if (CUFFT_SUCCESS == alloc_status_plan) cufftDestroy(tplan);
 			if (cudaSuccess == alloc_status_pw) cudaFree(dev_power_spectra_gpu);
 			if (cudaSuccess == alloc_status_im) cudaFree(dev_images_gpu);
@@ -627,7 +633,7 @@ int gpu_allocation(int flg_mode, INDEX &nimages, INDEX &dimy, INDEX &dimx, INDEX
 #else
 #error Unknown CUDA type selected
 #endif
-			cudaDeviceSynchronize();
+			DM_CUDA(cudaDeviceSynchronize());
 
 			alloc_status_im = cudaMalloc(&dev_images_gpu, s_time_series.memory_one * capacity);
 			alloc_status_corr_g = cudaMalloc(&dev_corr_gpu, s_time_series.memory_one * useri.nthread_gpu);
@@ -663,26 +669,29 @@ int gpu_allocation(int flg_mode, INDEX &nimages, INDEX &dimy, INDEX &dimx, INDEX
 		//----------------------------------------------------------
 		//----------------------------------------------------------
 		//----------------------------------------------------------
-		cudaError_t err = cudaGetLastError();
-		if (err != cudaSuccess)
-			printf("Error: %s\n", cudaGetErrorString(err));
+		if (0 == capacity)
+		{
+			std::cerr << "not enough video card memory for this task (allocation failed down to 0 time series)" << std::endl;
+			return 1;
+		}
+		cufft_check_call((cufftResult)(alloc_status_plan_time), "cufftPlanMany", __FILE__, __LINE__);
+		// the failed cudaMalloc calls of the trial-and-error loop above are expected: clear their error state, so that
+		// the checks below (DM_CUDA_LAUNCH reads cudaGetLastError) only see errors of the computation
+		// (it was printed here as "Error: out of memory" and the run went on)
+		(void)(cudaGetLastError());
 
 		//calc_sizes(1, dim_power_spectrum, capacity, sizeof(CUFFT_COMPLEX), s_fft_images);
 		//calc_sizes(1, dim_power_spectrum, capacity, sizeof(STORE_REAL), s_power_spectra);
 
 		// CUFFT initialization
 #if (CUFFT_TYPE == CUFFT_TYPE_FLOAT)
-		cufftExecC2C(plan, dev_fft, dev_fft, CUFFT_FORWARD);
+		DM_CUFFT(cufftExecC2C(plan, dev_fft, dev_fft, CUFFT_FORWARD));
 #elif (CUFFT_TYPE == CUFFT_TYPE_DOUBLE)
-		cufftExecZ2Z(plan, dev_fft_gpu, dev_fft_gpu, CUFFT_FORWARD);
+		DM_CUFFT(cufftExecZ2Z(plan, dev_fft_gpu, dev_fft_gpu, CUFFT_FORWARD));
 #else
 #error Unknown CUDA type selected
 #endif
-		cudaDeviceSynchronize();
-
-		err = cudaGetLastError();
-		if (err != cudaSuccess)
-			printf("Error: %s\n", cudaGetErrorString(err));
+		DM_CUDA(cudaDeviceSynchronize());
 
 		calc_sizes(1, nimages, capacity, sizeof(CUFFT_COMPLEX), s_time_series);
 
@@ -691,11 +700,7 @@ int gpu_allocation(int flg_mode, INDEX &nimages, INDEX &dimy, INDEX &dimx, INDEX
 		calc_sizes(1, dimtimeseries_zeropadding, useri.nthread_gpu, sizeof(CUFFT_COMPLEX), s_fft_time);
 		tot_calculation_memory = s_fft_time.memory_tot;
 
-		cudaMemcpy(dev_radial_lut_gpu, ram_radial_lut, s_radial_lut.memory_one, cudaMemcpyHostToDevice);
-
-		err = cudaGetLastError();
-		if (err != cudaSuccess)
-			printf("Error: %s\n", cudaGetErrorString(err));
+		DM_CUDA(cudaMemcpy(dev_radial_lut_gpu, ram_radial_lut, s_radial_lut.memory_one, cudaMemcpyHostToDevice));
 
 		dev_images_cpu = new FFTW_COMPLEX[s_time_series.dim * capacity];
 		dev_image_sot_cpu = new FFTW_COMPLEX[s_fft_images.dim];
@@ -832,7 +837,7 @@ int image_to_dev_gpu(SIGNED_INDEX ind_fifo, STORE_REAL &mean, unsigned short *im
 
 	// memory copy from RAM to video card
 	time_from_host_to_device.start();
-	cudaMemcpy( dev_im_gpu, im, s_load_image.memory_one, cudaMemcpyHostToDevice);
+	DM_CUDA(cudaMemcpy( dev_im_gpu, im, s_load_image.memory_one, cudaMemcpyHostToDevice));
 	time_from_host_to_device.stop();
 
 	
@@ -840,7 +845,7 @@ int image_to_dev_gpu(SIGNED_INDEX ind_fifo, STORE_REAL &mean, unsigned short *im
 #ifdef DIFFMICRO_WITH_OPENCV_GUI
 	if (true == flg_debug)
 	{
-		cudaMemcpy(tmp_display_i16, dev_im_gpu, s_load_image.memory_one, cudaMemcpyDeviceToHost);
+		DM_CUDA(cudaMemcpy(tmp_display_i16, dev_im_gpu, s_load_image.memory_one, cudaMemcpyDeviceToHost));
 		for (i = 0; i < s_load_image.dim; ++i) image_l[i] = (double)(tmp_display_i16[i]);
 		image_window->show();
 		waitkeyboard();
@@ -855,11 +860,12 @@ int image_to_dev_gpu(SIGNED_INDEX ind_fifo, STORE_REAL &mean, unsigned short *im
 	// 1/sqrt(Npix) makes the FFT unitary, 1/65536 = 2^-16 (exact) maps 16-bit counts into [0,1)
 	short_to_real_with_gain<<<s_load_image.cexe.nbk, s_load_image.cexe.nth>>>
 		                      (s_load_image.dim ,dev_im_gpu, (CUFFT_REAL)(one_over_fft_norm / 65536.), dev_fft_gpu);
-	cudaDeviceSynchronize();
+	DM_CUDA_LAUNCH("short_to_real_with_gain");
+	DM_CUDA(cudaDeviceSynchronize());
 #ifdef DIFFMICRO_WITH_OPENCV_GUI
 	if (true == flg_debug)
 	{
-		cudaMemcpy(tmp_display_cpx, dev_fft_gpu, s_fft.memory_one, cudaMemcpyDeviceToHost);
+		DM_CUDA(cudaMemcpy(tmp_display_cpx, dev_fft_gpu, s_fft.memory_one, cudaMemcpyDeviceToHost));
 		for (i = 0; i < s_load_image.dim; ++i)	image_l[i] = tmp_display_cpx[i].x;
 		complex_to_module_phase(s_load_image.dim, tmp_display_cpx, module_fft, phase_fft);
 		image_window->show();
@@ -872,23 +878,23 @@ int image_to_dev_gpu(SIGNED_INDEX ind_fifo, STORE_REAL &mean, unsigned short *im
 
 	// FFT execution
 	#if (CUFFT_TYPE == CUFFT_TYPE_FLOAT)
-	 cufftExecC2C(plan, dev_fft, dev_fft, CUFFT_FORWARD);
+	 DM_CUFFT(cufftExecC2C(plan, dev_fft, dev_fft, CUFFT_FORWARD));
 //		cufftExecC2C(plan, dev_fft, dev_fft, CUFFT_FORWARD);
 	#elif (CUFFT_TYPE == CUFFT_TYPE_DOUBLE)
-	 cufftExecZ2Z(plan, dev_fft_gpu, dev_fft_gpu, CUFFT_FORWARD);
+	 DM_CUFFT(cufftExecZ2Z(plan, dev_fft_gpu, dev_fft_gpu, CUFFT_FORWARD));
 	#else
 		#error Unknown CUDA type selected
 	#endif
 
 
-	cudaDeviceSynchronize();
+	DM_CUDA(cudaDeviceSynchronize());
 
 
 
 	// normalization (same arithmetic as image_to_dev_cpu): the reported mean is the DC term of the
 	// scaled transform, DC = S*g = sqrt(Npix)*<I>/65536 (S = pixel sum, <I> = S/Npix); the stored
 	// coefficients are FFT(g*I)/DC = FFT(I)/S. Null image (DC < 1e-15): mean 1, coefficients FFT(g*I).
-	cudaMemcpy( &mean_tmp, dev_fft_gpu, sizeof(CUFFT_REAL), cudaMemcpyDeviceToHost);
+	DM_CUDA(cudaMemcpy( &mean_tmp, dev_fft_gpu, sizeof(CUFFT_REAL), cudaMemcpyDeviceToHost));
 
 	mean = mean_tmp;
 	if(mean < 0.000000000000001)
@@ -905,7 +911,8 @@ int image_to_dev_gpu(SIGNED_INDEX ind_fifo, STORE_REAL &mean, unsigned short *im
 	//gain_complex<<<s_fft_images.cexe.nbk, s_fft_images.cexe.nth>>>(mean_tmp,s_fft_images.dim, dev_fft, dev_store_ptr);
 	gain_complex_lut<<<s_fft_images.cexe.nbk, s_fft_images.cexe.nth >>>
 		(mean_tmp, s_fft_images.dim, dev_radial_lut_gpu, dev_fft_gpu, dev_store_ptr);
-	cudaDeviceSynchronize();
+	DM_CUDA_LAUNCH("gain_complex_lut");
+	DM_CUDA(cudaDeviceSynchronize());
 	time_fft_norm.stop();
 
 	
@@ -913,14 +920,14 @@ int image_to_dev_gpu(SIGNED_INDEX ind_fifo, STORE_REAL &mean, unsigned short *im
 #ifdef DIFFMICRO_WITH_OPENCV_GUI
 	if (true == flg_debug)
 	{
-		cudaMemcpy(tmp_display_cpx, dev_fft_gpu, s_fft.memory_one, cudaMemcpyDeviceToHost);
+		DM_CUDA(cudaMemcpy(tmp_display_cpx, dev_fft_gpu, s_fft.memory_one, cudaMemcpyDeviceToHost));
 		complex_to_module_phase(s_load_image.dim, tmp_display_cpx, module_fft, phase_fft);
 		module_fft[0] = 0.0;
 		image_window->show();
 		fft_window->show();
 		waitkeyboard(5);
 
-		cudaMemcpy(tmp_display_cpx, dev_store_ptr, s_fft_images.memory_one, cudaMemcpyDeviceToHost);
+		DM_CUDA(cudaMemcpy(tmp_display_cpx, dev_store_ptr, s_fft_images.memory_one, cudaMemcpyDeviceToHost));
 		memset(module_fft, 0, s_fft.dim * sizeof(double));
 		memset(phase_fft, 0, s_fft.dim * sizeof(double));
 		for (i = 0; i < s_fft_images.dim; ++i)
@@ -935,7 +942,7 @@ int image_to_dev_gpu(SIGNED_INDEX ind_fifo, STORE_REAL &mean, unsigned short *im
 			module_fft[ram_radial_lut[i]] = i+0.1;
 			phase_fft[ram_radial_lut[i]] = 0;
 		}
-		cudaMemcpy(ram_radial_lut, dev_radial_lut, s_fft_images.dim*sizeof(unsigned int), cudaMemcpyDeviceToHost);
+		DM_CUDA(cudaMemcpy(ram_radial_lut, dev_radial_lut, s_fft_images.dim*sizeof(unsigned int), cudaMemcpyDeviceToHost));
 		for (i = 0; i < s_fft_images.dim; ++i)
 		{
 			module_fft[ram_radial_lut[i]] -= i;
@@ -955,7 +962,7 @@ int image_to_dev_gpu(SIGNED_INDEX ind_fifo, STORE_REAL &mean, unsigned short *im
 
 void copy_power_spectra_from_dev_gpu(STORE_REAL *power_spectrum_r)
 {
-	cudaMemcpy(power_spectrum_r, dev_power_spectra_gpu, s_power_spectra.memory_tot, cudaMemcpyDeviceToHost);
+	DM_CUDA(cudaMemcpy(power_spectrum_r, dev_power_spectra_gpu, s_power_spectra.memory_tot, cudaMemcpyDeviceToHost));
 }
 
 
@@ -963,9 +970,10 @@ void diff_power_spectrum_to_avg_gpu_gpu(CUFFT_REAL coef1, CUFFT_REAL coef2, INDE
 {
 	diff_power_spectrum_to_avg_gpu << <s_power_spectra.cexe.nbk, s_power_spectra.cexe.nth >> >
 		(s_power_spectra.dim, &(dev_images_gpu[j * s_fft_images.dim]), dev_image_sot_gpu, coef1, coef2, &(dev_power_spectra_gpu[ind_dist * s_power_spectra.dim]));
+	DM_CUDA_LAUNCH("diff_power_spectrum_to_avg_gpu");
 
 	//sync
-	cudaDeviceSynchronize();
+	DM_CUDA(cudaDeviceSynchronize());
 }
 
 
@@ -1014,6 +1022,7 @@ void timeseriesanalysis_gpu(INDEX dimtimeseries, INDEX dim_t, CUFFT_COMPLEX* tse
 	//----------------------------------------------
 	// Calculating the average of the absolute squares
 	averagesabs2_array_gpu << < mycuda_dim_t.nbk, mycuda_dim_t.nth >> > (dimtimeseries,dim_t, tseries, corr_memory);
+	DM_CUDA_LAUNCH("averagesabs2_array_gpu");
 	
 
 	//----------------------------------------------
@@ -1028,8 +1037,9 @@ void timeseriesanalysis_gpu(INDEX dimtimeseries, INDEX dim_t, CUFFT_COMPLEX* tse
 	}*/
 
 	gaincomplex_gpu << <mycuda_dim_dim_p.nbk, mycuda_dim_dim_p.nth >> > (dimfft * dim_t, fft_memory, 0.0, fft_memory);
+	DM_CUDA_LAUNCH("gaincomplex_gpu");
 
-	cudaDeviceSynchronize();
+	DM_CUDA(cudaDeviceSynchronize());
 
 	//std::cout << cudaGetLastError() << std::endl;
 	{
@@ -1037,19 +1047,20 @@ void timeseriesanalysis_gpu(INDEX dimtimeseries, INDEX dim_t, CUFFT_COMPLEX* tse
 		cuda_exec ex;
 		calc_cuda_exec(dimtimeseries * dim_t, deviceProp.maxThreadsPerBlock, &ex);
 		gaincomplex_strided_batch_gpu << <ex.nbk, ex.nth >> > (dimtimeseries, dim_t, tseries, (FFTW_REAL)(1. / std::sqrt((FFTW_REAL)(dimfft))), dimfft, fft_memory);
+		DM_CUDA_LAUNCH("gaincomplex_strided_batch_gpu");
 	}
 		// FFT execution
 		// FFT execution
 		#if (CUFFT_TYPE == CUFFT_TYPE_FLOAT)
-				cufftExecC2C(tplan[0], fft_memory, fft_memory, CUFFT_FORWARD);
+				DM_CUFFT(cufftExecC2C(tplan[0], fft_memory, fft_memory, CUFFT_FORWARD));
 				//		cufftExecC2C(plan, dev_fft, dev_fft, CUFFT_FORWARD);
 		#elif (CUFFT_TYPE == CUFFT_TYPE_DOUBLE)
-				cufftExecZ2Z(tplan[0], fft_memory, fft_memory, CUFFT_FORWARD);
+				DM_CUFFT(cufftExecZ2Z(tplan[0], fft_memory, fft_memory, CUFFT_FORWARD));
 		#else
 		#error Unknown CUDA type selected
 		#endif
 
-		cudaDeviceSynchronize();
+		DM_CUDA(cudaDeviceSynchronize());
 		//std::cout << cudaGetLastError() << std::endl;
 
 
@@ -1058,7 +1069,8 @@ void timeseriesanalysis_gpu(INDEX dimtimeseries, INDEX dim_t, CUFFT_COMPLEX* tse
 		// evaluating abs^2
 		// change my cuda to bigger one
 		complexabs2_gpu << <mycuda_dim_dim_p.nbk, mycuda_dim_dim_p.nth >> > (dimfft * dim_t, fft_memory, fft_memory);
-		cudaDeviceSynchronize();
+		DM_CUDA_LAUNCH("complexabs2_gpu");
+		DM_CUDA(cudaDeviceSynchronize());
 		//std::cout << cudaGetLastError() << std::endl;
 		// FFT execution. Given the conditions
 		// - we are only interested in the real part
@@ -1066,22 +1078,23 @@ void timeseriesanalysis_gpu(INDEX dimtimeseries, INDEX dim_t, CUFFT_COMPLEX* tse
 		// Then the direct and inverse FFT are equivalent. We can re-use plan_direct!
 
 		#if (CUFFT_TYPE == CUFFT_TYPE_FLOAT)
-				cufftExecC2C(tplan[0], fft_memory, fft_memory, CUFFT_FORWARD);
+				DM_CUFFT(cufftExecC2C(tplan[0], fft_memory, fft_memory, CUFFT_FORWARD));
 				//		cufftExecC2C(plan, dev_fft, dev_fft, CUFFT_FORWARD);
 		#elif (CUFFT_TYPE == CUFFT_TYPE_DOUBLE)
-				cufftExecZ2Z(tplan[0], fft_memory, fft_memory, CUFFT_FORWARD);
+				DM_CUFFT(cufftExecZ2Z(tplan[0], fft_memory, fft_memory, CUFFT_FORWARD));
 		#else
 		#error Unknown CUDA type selected
 		#endif
 
-		cudaDeviceSynchronize();
+		DM_CUDA(cudaDeviceSynchronize());
 		//std::cout << cudaGetLastError() << std::endl;
 	{
 		// one fused launch instead of 2*dim_t synchronized launches
 		cuda_exec ex;
 		calc_cuda_exec(dimtimeseries * dim_t, deviceProp.maxThreadsPerBlock, &ex);
 		updateramp_copy_batch_gpu << <ex.nbk, ex.nth >> > (dimtimeseries, dim_t, dimfft, fft_memory, corr_memory, tseries);
-		cudaDeviceSynchronize();
+		DM_CUDA_LAUNCH("updateramp_copy_batch_gpu");
+		DM_CUDA(cudaDeviceSynchronize());
 	}
 }
 
