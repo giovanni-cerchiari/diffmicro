@@ -260,3 +260,18 @@ if(DIFFMICRO_BUILD_TESTS)
               -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli_run.cmake)
   endif()
 endif()
+
+# ---- qtfigure (Qt 6 figure library, successor of display_opencv) ------------------------------------
+# Separate library in qtfigure/ (no CUDA / FFTW / OpenCV / diffmicro headers), with its demo and tests; it also
+# builds alone (cmake -S qtfigure). Needs Qt 6 Widgets, PrintSupport, Svg (Test for the tests).
+find_package(Qt6 QUIET COMPONENTS Widgets PrintSupport Svg)
+if(Qt6_FOUND)
+  set(DIFFMICRO_QTFIGURE_DEFAULT ON)
+else()
+  set(DIFFMICRO_QTFIGURE_DEFAULT OFF)
+endif()
+option(DIFFMICRO_BUILD_QTFIGURE "qtfigure library, qtfigure_demo and its tests (needs Qt 6)" ${DIFFMICRO_QTFIGURE_DEFAULT})
+if(DIFFMICRO_BUILD_QTFIGURE)
+  set(QTFIGURE_BUILD_TESTS ${DIFFMICRO_BUILD_TESTS} CACHE BOOL "qtfigure tests (Qt Test, run offscreen)")
+  add_subdirectory(qtfigure)
+endif()
