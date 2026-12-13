@@ -40,6 +40,7 @@ with c(m) the autocorrelation, computed as the FFT of |FFT(x zero padded)|^2 div
 #include "diffmicro_display.h"
 #include "radial_storage_lut.h"
 #include "angular_avg.h"
+#include "diffmicro_progress.h"
 
 #include <cuda_runtime.h>
 #include <cufft.h>
@@ -556,6 +557,14 @@ bool calc_power_spectra_timecorr_gpu(INDEX dimy, INDEX dimx, INDEX nimages, STOR
 	const double img_gain = (1. / std::sqrt((double)(npix))) / 65536.;
 	const size_t nbatch = ((size_t)(N) + B - 1) / B;
 
+	// progress (diffmicro_progress.h): load = images read and transformed (all of them once per group),
+	// correlation = wavevectors whose time correlation has been queued, azimuthal = lags output
+	const std::uint64_t prog_load_total = (std::uint64_t)(n_groups) * (std::uint64_t)(N);
+	std::uint64_t prog_load = 0, prog_corr = 0, prog_azh = 0;
+	progress_update("load", 0, prog_load_total);
+	progress_update("correlation", 0, nfreq);
+	progress_update("azimuthal", 0, (std::uint64_t)(N));
+
 	for (size_t g = 0; g < n_groups; ++g)
 	{
 		const size_t f0 = g * nf;
@@ -589,7 +598,7 @@ bool calc_power_spectra_timecorr_gpu(INDEX dimy, INDEX dimx, INDEX nimages, STOR
 				time_reading_from_disk.start(); // time the GPU waits for the decoding threads
 				dec[k % 2].join();
 				time_reading_from_disk.stop();
-				if (0 != derr.load()) return false;
+				if (0 != derr.load()) run_fail("cannot read an image, or its size differs from the first image (see the messages above)");
 
 				if (flg_display_read && 0 == g)
 					for (size_t b = 0; b < cnt; ++b) display_read(h + b * npix);
@@ -609,6 +618,9 @@ bool calc_power_spectra_timecorr_gpu(INDEX dimy, INDEX dimx, INDEX nimages, STOR
 				// the staging buffer can be refilled as soon as its upload has completed
 				TC_CUDA(cudaEventSynchronize(ev_h2d[k % 2]));
 				if (k + 2 < nbatch) launch(k + 2);
+				prog_load += (std::uint64_t)(cnt);
+				progress_update("load", prog_load, prog_load_total);
+				run_checkpoint();
 			}
 			TC_CUDA(cudaStreamSynchronize(res.st));
 			tm.collect();
@@ -633,6 +645,9 @@ bool calc_power_spectra_timecorr_gpu(INDEX dimy, INDEX dimx, INDEX nimages, STOR
 				finalize_kernel << <grid_for((size_t)(N) * nbb), TC_BLOCK, 0, res.st >> > (N, nb, nbb, 1. / (double)(P),
 					res.d_S, res.d_Z, res.d_T, nfg, c0);
 				TC_CUDA(cudaGetLastError());
+				prog_corr += (std::uint64_t)(nbb);
+				progress_update("correlation", prog_corr, nfreq);
+				run_checkpoint();
 			}
 			tm.mark();
 			TC_CUDA(cudaStreamSynchronize(res.st));
@@ -665,6 +680,7 @@ bool calc_power_spectra_timecorr_gpu(INDEX dimy, INDEX dimx, INDEX nimages, STOR
 				time_writing_on_disk.start();
 				for (size_t l = 0; l < nl; ++l) writeappend_partial_lutpw(g, m0 + l, nfg, res.h_rows + l * nfg);
 				time_writing_on_disk.stop();
+				run_checkpoint();
 			}
 		}
 	}
@@ -704,7 +720,11 @@ bool calc_power_spectra_timecorr_gpu(INDEX dimy, INDEX dimx, INDEX nimages, STOR
 				TC_CUDA(cudaStreamSynchronize(res.st));
 				time_from_device_to_host.stop();
 				for (size_t l = 0; l < nl; ++l)
+				{
 					output_lag(m0 + l, res.h_rows + l * nfreq, normal, dimy, dimx, nfreq, dimr, azh_avgs);
+					progress_update("azimuthal", ++prog_azh, (std::uint64_t)(N));
+					run_checkpoint();
+				}
 			}
 		}
 		else
@@ -716,8 +736,13 @@ bool calc_power_spectra_timecorr_gpu(INDEX dimy, INDEX dimx, INDEX nimages, STOR
 				read_mergedpartial_lutpw(m, nfreq, row.data());
 				time_reading_from_disk.stop();
 				output_lag(m, row.data(), normal, dimy, dimx, nfreq, dimr, azh_avgs);
+				progress_update("azimuthal", ++prog_azh, (std::uint64_t)(N));
+				run_checkpoint();
 			}
 		}
 	}
+	progress_finish("load", prog_load_total);
+	progress_finish("correlation", nfreq);
+	progress_finish("azimuthal", (std::uint64_t)(N));
 	return true;
 }

@@ -136,6 +136,9 @@ in into the memory area of the power spectra with a refreshing calculus of the a
 */
 bool calc_power_spectra(INDEX dimy, INDEX dimx);
 
+/*!"write" stage of the progress lines (diffmicro_progress.h): files written / to write, the log (written by main) included*/
+extern std::uint64_t write_stage_done, write_stage_total;
+
 /*! This function allows you to plot the structure function */
 void plot_dynamics(INDEX dimx);
 

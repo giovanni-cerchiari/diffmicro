@@ -35,6 +35,7 @@ This functions and classes are written for diffmicro.exe application.
 */
 #include "stdafx.h"
 #include "diffmicro_io.h"
+#include "diffmicro_progress.h"
 #ifdef DIFFMICRO_WITH_OPENCV_GUI
 #include "figure_opencv.h"
 #endif
@@ -336,7 +337,9 @@ void write_power_spectra(INDEX start_dist, INDEX npw, INDEX dimy, INDEX dimx, ST
 	for(i=0; i<npw; ++i)
 		{
 			filename = useri.power_spectra_filename + convert_to_string(start_dist + i) + ".mat";
-			write_mat_to_file(filename, dimy, dimx, &(power_spectra[i * dim]));
+			if (false == write_mat_to_file(filename, dimy, dimx, &(power_spectra[i * dim])))
+				run_fail("cannot write the spectrum file " + filename);
+			progress_result("spectra", filename);
 		}
 }
 
@@ -653,13 +656,14 @@ bool start_gui(std::string file_ui, bool force_start_gui, bool &flg_gui_opened)
 }
 
 
-void diffmicro_user_interface::write_time_sequence_to_file()
+bool diffmicro_user_interface::write_time_sequence_to_file()
 {
 	INDEX i, dim, j;
 	std::fstream fout;
 	bool flg_write_valid_image = false;
 
 	fout.open(time_sequence_filename.c_str(), std::ios::out);
+	if (false == fout.good()) return false;
 
 	dim = file_list.size();
 
@@ -677,7 +681,8 @@ void diffmicro_user_interface::write_time_sequence_to_file()
 		fout << file_list[i] << std::endl;
 	}
 
-
+	const bool flg_ok = fout.good();
 	fout.close();
+	return flg_ok;
 }
 

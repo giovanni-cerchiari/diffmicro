@@ -62,6 +62,43 @@ Windows are opened only on request: the configuration window when the program is
 (`diffmicro --gui user.txt` opens it preloaded with the file), or when the file contains `start 0`; graphs during the
 computation only with `GRAPH_MODE 1` in the file. If windows are requested but cannot be opened (no display, or a build
 with `DIFFMICRO_WITH_OPENCV_GUI=OFF`) the program prints the reason and exits with code 1. `diffmicro --help` lists the options.
+`GRAPH_MODE 1` is the exception: when the graphs cannot be shown the program prints a warning and runs without them.
+
+Command-line options (`diffmicro --help`):
+
+* `--check user.txt` loads and validates the file only: it prints the errors, or `configuration valid` with the derived
+  values (number of images after `images_interval`, effective `number_of_averages`, `delay_max`, output file names).
+  Nothing is computed or written; exit code 0 (valid) or 1 (invalid).
+* `--set field=value` replaces a field of the file for this run, without modifying the file (repeatable,
+  e.g. `--set delay_max=500 --set images_interval=1,100`).
+* `--progress` writes machine-readable lines on the standard output, for programs that drive diffmicro (see below).
+* `--no-wait` never waits for a key at the end (runs with a configuration file never wait in any case).
+* `--version` prints the version (`git describe` of the sources at build time), `--help` the usage.
+
+The values of `user.txt` are checked before the run: every field must have the expected form and range (whole numbers
+written with digits only, flags 0 or 1, `frequency_max` >= 1, thread numbers >= 1, existing folders, ...).
+Each problem is reported with the field name and the line; the run does not start (exit code 1).
+The rules are listed at the top of `diffmicro/diffmicro_io_load.cpp` (`validate_config`).
+
+Exit codes: 0 ok, 1 invalid configuration or command line, 2 runtime error (CUDA, memory allocation, reading or
+writing files), 3 stopped by the user.
+
+Stopping a run: SIGINT or SIGTERM (Ctrl-C; on Windows Ctrl-C or Ctrl-Break, e.g. `GenerateConsoleCtrlEvent` on a
+process started with `CREATE_NEW_PROCESS_GROUP`) is acted upon at the next safe point (every image or batch of images).
+A stopped run (exit code 3) or a run ended by a runtime error during the computation (exit code 2) removes the output
+files of its configuration, also older files with the same names, so that what is left can never be taken for a complete
+result. A second signal terminates the program at once.
+
+Machine-readable output (`--progress`), one complete line each, flushed; all other lines are text for people:
+
+    @progress stage=<load|fft|correlation|azimuthal|write> done=<n> total=<N>
+    @result kind=<spectra|azimuthal|means|time_sequence|log> file=<path>
+    @error msg=<text>
+    @done status=<ok|invalid|error|stopped>
+
+Within a stage `done` never decreases; the first line of each stage and the line with `done = total` are always written,
+the others are limited to about 20 per second. `file=` and `msg=` extend to the end of the line. `@done` is the last line.
+Details in `diffmicro/diffmicro_progress.h`.
 
 **License**
 Diffmicro is free software: it can be redistributed or modified under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or any later version.

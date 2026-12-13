@@ -78,6 +78,7 @@ set(CXX_SOURCES
   ${SRC}/diffmicro_io.cpp
   ${SRC}/diffmicro_io_load.cpp
   ${SRC}/diffmicro_log.cpp
+  ${SRC}/diffmicro_progress.cpp
   ${SRC}/diffmicro_valid_images.cpp
   ${SRC}/power_spectra.cpp
   ${SRC}/radial_storage_lut.cpp

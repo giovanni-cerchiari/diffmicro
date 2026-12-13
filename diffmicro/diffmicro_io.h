@@ -52,6 +52,7 @@ This functions are written for diffmicro.exe application.
 #include "global_define.h"
 #include "prep_string.h"
 #include "diffmicro_display.h"
+#include "diffmicro_progress.h"
 #ifdef DIFFMICRO_WITH_OPENCV_GUI
 #include "controls_opencv.h"
 #endif
@@ -375,7 +376,8 @@ class diffmicro_user_interface
 		void close_window();
 #endif
 
-		void write_time_sequence_to_file();
+		/*!writes <name>_time_sequence.txt. Returns false if the file cannot be written.*/
+		bool write_time_sequence_to_file();
 
 protected:
 
@@ -449,17 +451,19 @@ bool write_vet_to_file(std::string &filename, INDEX dim, FLOAT vet[])
 			return false;
 		}
 
+	bool flg_ok = true;
 	size = sizeof(FLOAT);
-	fwrite(&size, sizeof(unsigned short), 1, pfile);
+	flg_ok = (1 == fwrite(&size, sizeof(unsigned short), 1, pfile)) && flg_ok;
 
 	size = (unsigned short)(dim);
-	fwrite(&size, sizeof(unsigned short), 1, pfile);
+	flg_ok = (1 == fwrite(&size, sizeof(unsigned short), 1, pfile)) && flg_ok;
 
-	fwrite(vet, sizeof(FLOAT), dim, pfile);
+	flg_ok = ((size_t)(dim) == fwrite(vet, sizeof(FLOAT), dim, pfile)) && flg_ok;
 
-	fclose(pfile);
+	flg_ok = (0 == fclose(pfile)) && flg_ok;
+	if (false == flg_ok) std::cerr << "error writing : " << filename << std::endl;
 
-	return true;
+	return flg_ok;
 }
 
 /*!
@@ -480,19 +484,21 @@ bool write_mat_to_file(std::string &filename, INDEX dimy, INDEX dimx, FLOAT mat[
 			return false;
 		}
 
+	bool flg_ok = true;
 	size = sizeof(FLOAT);
-	fwrite(&size, sizeof(unsigned short), 1, pfile);
+	flg_ok = (1 == fwrite(&size, sizeof(unsigned short), 1, pfile)) && flg_ok;
 
 	size = (unsigned short)(dimy);
-	fwrite(&size, sizeof(unsigned short), 1, pfile);
+	flg_ok = (1 == fwrite(&size, sizeof(unsigned short), 1, pfile)) && flg_ok;
 	size = (unsigned short)(dimx);
-	fwrite(&size, sizeof(unsigned short), 1, pfile);
+	flg_ok = (1 == fwrite(&size, sizeof(unsigned short), 1, pfile)) && flg_ok;
 
-	fwrite(mat, sizeof(FLOAT), dimy * dimx, pfile);
+	flg_ok = ((size_t)(dimy * dimx) == fwrite(mat, sizeof(FLOAT), dimy * dimx, pfile)) && flg_ok;
 
-	fclose(pfile);
+	flg_ok = (0 == fclose(pfile)) && flg_ok;
+	if (false == flg_ok) std::cerr << "error writing : " << filename << std::endl;
 
-	return true;
+	return flg_ok;
 }
 
 /*!Name of the temporary file that stores the partial results of the timeseries analysis for the lag dist.
@@ -517,15 +523,10 @@ void writeappend_partial_lutpw(INDEX ichunck, INDEX dist, INDEX dimchunck, FLOAT
 		pfile = fopen(filename.c_str(), "ab");
 	else
 		pfile = fopen(filename.c_str(), "wb");
-	if (NULL == pfile)
-	{
-		std::cerr << "error : cannot write the temporary file " << filename << std::endl;
-		return;
-	}
+	if (NULL == pfile) run_fail("cannot write the temporary file " + filename);
 
-	fwrite(power_spectrum, sizeof(FLOAT), dimchunck, pfile);
-
-	fclose(pfile);
+	const bool flg_ok = ((size_t)(dimchunck) == fwrite(power_spectrum, sizeof(FLOAT), dimchunck, pfile));
+	if ((0 != fclose(pfile)) || (false == flg_ok)) run_fail("cannot write the temporary file " + filename);
 }
 
 
@@ -540,14 +541,10 @@ void read_mergedpartial_lutpw(INDEX dist, INDEX dimlut, FLOAT power_spectrum[])
 	filename = partial_lutpw_filename(dist);
 
 	pfile = fopen(filename.c_str(), "rb");
-	if (NULL == pfile)
-	{
-		std::cerr << "error : cannot read the temporary file " << filename << std::endl;
-		return;
-	}
+	if (NULL == pfile) run_fail("cannot read the temporary file " + filename);
 
 	if ((size_t)(dimlut) != fread(power_spectrum, sizeof(FLOAT), dimlut, pfile))
-		std::cerr << "error : temporary file " << filename << " is shorter than expected" << std::endl;
+		run_fail("the temporary file " + filename + " is shorter than expected");
 
 	fclose(pfile);
 	std::remove(filename.c_str());
