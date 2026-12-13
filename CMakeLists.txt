@@ -280,3 +280,7 @@ else()
     COMMAND ${CMAKE_COMMAND} -E false
     VERBATIM)
 endif()
+
+# ---- installation and packages (CPack) --------------------------------------------------------------
+# cmake --install build --prefix <folder>; cd build && cpack. See cmake/diffmicro_package.cmake.
+include(cmake/diffmicro_package.cmake)

@@ -30,8 +30,8 @@ The folder "bin" holds the Windows release 3.0 of the program (`bin/diffmicro_v_
 tools (v120) for x64 hardware (https://visualstudio.microsoft.com/vs/older-downloads/). It predates the current sources (no
 `--progress`, `--check`, ... and none of the later fixes) and needs the DLLs listed above next to it.
 The old Visual Studio installer project (`Setup/Setup.vdproj`, 2021) was removed: it packaged DLLs from the folders of
-one developer's computer (OpenCV 3.0, ICU, MATLAB runtime) and could not be built elsewhere; a new Windows package
-(windeployqt) is planned.
+one developer's computer (OpenCV 3.0, ICU, MATLAB runtime) and could not be built elsewhere; `cpack` makes the Windows
+package now (ZIP / NSIS with windeployqt, see "Install and packages"; untested).
 CMake (below) is the build of diffmicro. The Visual Studio solution `diffmicro.sln` / `diffmicro/diffmicro.vcxproj` is
 **deprecated**: it builds the command-line program only (not `diffmicro-gui`, `qtfigure` or the tests), still refers to the
 toolsets v120/v141, the CUDA 10.2 build customization and the MATLAB paths of the original computer, and has not been built
@@ -94,6 +94,29 @@ Options:
   messages and exit codes of the requests for the removed windows (no file, `--gui`, `start 0`, `GRAPH_MODE 1`).
   The old development programs `test_Cpu_Gpu.cpp`, `cpu_gpu_load_next.cpp`, `Test_CPUvsGPU.cpp`, `test_img_to_dev.cpp`
   are not built: they were written on the former global state of the computation or on functions that no longer exist.
+
+**Install and packages**
+```
+cmake --install build --prefix /opt/diffmicro         # or any folder
+cd build && cpack                                     # Linux: diffmicro-<version>-Linux.tar.gz
+cd build && cpack -G DEB                              # Linux: diffmicro_<version>_amd64.deb (installs under /opt/diffmicro)
+```
+The installed tree: `bin/diffmicro`, `bin/diffmicro-gui` (it runs the `diffmicro` next to it), `share/doc/diffmicro/`
+(README, LICENSE, an example `user.txt`, `THIRD_PARTY_NOTICES.md`, `BUNDLED_LIBRARIES.txt`). With
+`-DDIFFMICRO_BUNDLE_LIBS=ON` (default) the libraries the programs load are copied into `lib/` (CUDA runtime and cuFFT,
+FFTW, OpenCV and its codecs, Qt 6 with the plugins xcb / offscreen / image formats in `lib/qt6/plugins`, the toolchain's
+libstdc++), and the programs get the RPATH `$ORIGIN/../lib`: the package runs without the build environment (e.g. the
+micromamba env) and without `LD_LIBRARY_PATH`, from any folder. No launcher script. Not copied, taken from the computer:
+the C library (glibc not older than the build's), the NVIDIA driver (`libcuda`, needed for the GPU paths only),
+OpenGL / EGL, X11 / xcb core, fontconfig / freetype (same choice as the AppImage exclude list; regular expressions in
+`DIFFMICRO_BUNDLE_EXCLUDE`); libraries of the system folders are not copied either. Built from the env of this
+repository the archive is about 300 MB (560 MB unpacked, of which cuFFT is 280 MB). The licences allow the
+redistribution (CUDA runtime / cuFFT: NVIDIA EULA Attachment A; Qt LGPL v3, dynamically linked; OpenCV Apache 2.0; FFTW
+GPL v2+; diffmicro GPL v3+): `packaging/THIRD_PARTY_NOTICES.md`. `-DDIFFMICRO_BUNDLE_LIBS=OFF` installs the programs only
+(they then need the libraries of the build: system packages, or the env). `-DDIFFMICRO_INSTALL_QTFIGURE_DEV=ON` also
+installs the qtfigure static library and its headers (`include/qtfigure`). Windows: `cpack` makes a ZIP (and an NSIS
+installer if `makensis` is found); the DLLs of CUDA / FFTW / OpenCV are copied next to the programs, `windeployqt` adds
+the Qt DLLs and plugins, and the MSVC run-time DLLs are included (untested: no Windows build here).
 
 **The OpenCV interface of earlier versions (removed)**
 Up to commit `10b2d22` (2026-12-14) the program contained an interface written with OpenCV highgui: the figure library
