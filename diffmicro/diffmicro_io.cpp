@@ -564,6 +564,12 @@ bool start_gui(std::string file_ui, bool force_start_gui)
 		// with an open window waitkeyboard(0), e.g. on a null image in image_to_dev_gpu, waits for a key forever)
 		if (true == useri.flg_start)
 		{
+			// the GUI checks must pass as well: otherwise waitkeyboard at the end of the run would wait forever
+			if (false == useri.all_setted())
+			{
+				std::cerr << "error : invalid configuration file \"" << file_ui << "\" (a value is refused by the options window, e.g. a thread number). Nothing done, the file was not modified." << std::endl;
+				return false;
+			}
 			useri.close_window();
 			return true;
 		}

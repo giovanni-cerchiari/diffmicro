@@ -31,6 +31,7 @@ This file is part of diffmicro.
 
 #include "stdafx.h"
 #include "diffmicro_io.h"
+#include <climits>
 
 bool get_file_lines_number(std::string filename, INDEX &n_lines)
 {
@@ -143,7 +144,10 @@ bool diffmicro_user_interface::save(std::string filename)
 	fout << "frequency_max\t" << value << std::endl;
 	var = get_variable(PATH_POWER_SPECTRA); var->control->get_value(&value);
 	fout << "path_output\t" << value << std::endl;
-	fout << "flg_write_images_average\t1" << std::endl;
+	// no GUI control for this option: the value read by load() (default true) is written back
+	fout << "flg_write_images_average\t";
+	if (true == flg_write_images_avg) fout << "1" << std::endl;
+	else                              fout << "0" << std::endl;
 	var = get_variable(FLG_WRITE_POWER_SPECTRA); var->control->get_value(&flg);
 	fout << "flg_write_power_spectra\t";
 	if (true == flg) fout << "1" << std::endl;
@@ -206,6 +210,12 @@ bool diffmicro_user_interface::load(std::string file_ui)
 	bool flg_pathout = false;
 	
 	this->time_step = (MY_REAL)(0.0);
+
+	// load() can run more than once on the same object (GUI: preload of user.txt, then the check of the
+	// values before start). The validity flags of a previous file must not survive: they would be taken
+	// for a valid-image file of this one (wrong length, or time correlation switched to FIFO)
+	this->flg_valid_image.clear();
+	this->file_valid_images = "";
 
 	//-----------------------------------------------------
 	// READING TAGS
@@ -358,6 +368,20 @@ bool diffmicro_user_interface::load(std::string file_ui)
 
 		std::getline(fin, line);
 	}
+	// values that all_setted() refuses: accepted here they would let the run start and then hang at the end
+	// (waitkeyboard waits until all_setted() is true)
+	if ((true == this->flg_valid_image_file) && (0 == this->flg_valid_image.size()))
+	{
+		std::cerr << "invalid flg_file_valid_image 1 : file_valid_images is missing" << std::endl;
+		return false;
+	}
+	// (a negative value is read as a huge unsigned INDEX)
+	if ((0 == this->nthread) || (0 == this->nthread_gpu) ||
+		((INDEX)(INT_MAX) < this->nthread) || ((INDEX)(INT_MAX) < this->nthread_gpu))
+	{
+		std::cerr << "invalid NUMBER_THREAD_CPU / NUMBER_THREAD_GPU : must be positive" << std::endl;
+		return false;
+	}
 	//std::cerr <<"flg_write_power_spectra"<<flg_write_power_spectra<<std::endl;
 	//---------------------------------------------------------------------------------------
 	// VARIABLES CHECK AND ADJUSTMENTS
@@ -380,11 +404,14 @@ bool diffmicro_user_interface::load(std::string file_ui)
 
 	if (0 != flg_valid_image.size())
 	{
-		if (execution_mode == DIFFMICRO_MODE_TIMECORRELATION) {
-
-			std::cerr << "Execution mode time correlation not compatible with valid image input" << std::endl;
-			std::cerr << "Execution mode changed to fifo" << std::endl;
-			execution_mode = DIFFMICRO_MODE_FIFO;
+		// a valid-image file was given (file_valid_images). The time correlation paths use every image
+		// and cannot skip the invalid ones: run in FIFO mode, which does.
+		// (flg_execution_mode: true = FIFO, false = time correlation. execution_mode is set from it
+		// only after load(), so it cannot be tested here)
+		if (false == this->flg_execution_mode)
+		{
+			std::cerr << "warning : time correlation does not support a valid-image file (file_valid_images) : execution mode set to FIFO" << std::endl;
+			this->flg_execution_mode = true;
 		}
 
 		if (time.size() != flg_valid_image.size())
@@ -423,18 +450,7 @@ bool diffmicro_user_interface::load(std::string file_ui)
 		this->last_image = (INDEX)(this->file_list.size());
 	}
 
-	// force consistency of averages parameters
-	if (0 == this->n_pw_averages) this->n_pw_averages = (INDEX)(this->file_list.size());
-
-	//New edit
-	if (execution_mode == DIFFMICRO_MODE_TIMECORRELATION && this->n_pw_averages == (INDEX)(this->file_list.size())) {
-
-		std::cerr << "Execution mode time correlation not compatible with arbitrary number of averages " << std::endl;
-		std::cerr << "number of average set to number of images" << std::endl;
-		this->n_pw_averages = (INDEX)(this->file_list.size());
-	}
-
-	if (0 == this->dist_max) this->dist_max = (INDEX)(this->file_list.size());
+	// (number_of_averages and delay_max are adjusted after the crop of the file list, see below)
 	//---------------------------------------------------------------------------------------
 
 	// constructing paths and file names
@@ -464,6 +480,19 @@ bool diffmicro_user_interface::load(std::string file_ui)
 		it = file_list.begin();
 		for (INDEX i = 1; i<this->first_image; ++i) ++it;
 		file_list.erase(file_list.begin(), it);
+	}
+
+	// force consistency of averages parameters, on the images selected by images_interval
+	const INDEX n_images = (INDEX)(this->file_list.size());
+	// 0 = all the images of the interval (FIFO: no limit on the averages of each delay)
+	if (0 == this->n_pw_averages) this->n_pw_averages = n_images;
+	if (0 == this->dist_max) this->dist_max = n_images;
+	// time correlation always averages all the image pairs of each delay: it ignores number_of_averages.
+	// Any other value is replaced, so that the value used is the one printed and logged
+	if ((false == this->flg_execution_mode) && (n_images != this->n_pw_averages))
+	{
+		std::cerr << "warning : time correlation uses all image pairs : number_of_averages set to " << n_images << std::endl;
+		this->n_pw_averages = n_images;
 	}
 
 	log_filename = path_power_spectra + filename + "_log.txt";
