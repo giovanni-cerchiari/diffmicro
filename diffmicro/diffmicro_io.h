@@ -46,6 +46,7 @@ This functions are written for diffmicro.exe application.
 #include <list>
 #include <string>
 #include <sstream>
+#include <cstdio>
 #include "global_define.h"
 #include "prep_string.h"
 #include "diffmicro_display.h"
@@ -322,6 +323,7 @@ class diffmicro_user_interface
 		/*!
 		class initialization from file. The input entry must be store in diffrenet The file is made with a series of tags in char* format that sould be satisfaid.
 		After the tag a tab ("\t") character should be left to separate the entry value. Tags can be placed in any order
+		Returns true if the file is valid (the value of the tag "start" is in flg_start).
 		*/
 		bool load(std::string file_ui);
 
@@ -447,6 +449,14 @@ bool write_mat_to_file(std::string &filename, INDEX dimy, INDEX dimx, FLOAT mat[
 	return true;
 }
 
+/*!Name of the temporary file that stores the partial results of the timeseries analysis for the lag dist.
+It must differ from the names of the final spectrum files (write_power_spectra): with flg_write_power_spectra = 0 these
+temporary files would otherwise remain in the output folder looking like (headerless) spectra.*/
+inline std::string partial_lutpw_filename(INDEX dist)
+{
+	return useri.power_spectra_filename + convert_to_string(dist) + "_partial.tmp";
+}
+
 /*!This function is used to save the partial results of the timeseries analysis to file*/
 template<typename FLOAT>
 void writeappend_partial_lutpw(INDEX ichunck, INDEX dist, INDEX dimchunck, FLOAT power_spectrum[])
@@ -454,12 +464,18 @@ void writeappend_partial_lutpw(INDEX ichunck, INDEX dist, INDEX dimchunck, FLOAT
 	std::string filename;
 	FILE* pfile;
 
-	filename = useri.power_spectra_filename + convert_to_string(dist) + ".mat";
+	filename = partial_lutpw_filename(dist);
 	// if it is the first chunck we create the file, otherwise we append the data
+	// ("wb" truncates: a file left by an interrupted run cannot be mixed with the new data)
 	if (ichunck > 0)
 		pfile = fopen(filename.c_str(), "ab");
 	else
 		pfile = fopen(filename.c_str(), "wb");
+	if (NULL == pfile)
+	{
+		std::cerr << "error : cannot write the temporary file " << filename << std::endl;
+		return;
+	}
 
 	fwrite(power_spectrum, sizeof(FLOAT), dimchunck, pfile);
 
@@ -467,20 +483,28 @@ void writeappend_partial_lutpw(INDEX ichunck, INDEX dist, INDEX dimchunck, FLOAT
 }
 
 
-/*!This function is used to save the partial results of the timeseries analysis to file*/
+/*!This function is used to read back the partial results of the timeseries analysis from file.
+The temporary file is deleted once it has been read.*/
 template<typename FLOAT>
 void read_mergedpartial_lutpw(INDEX dist, INDEX dimlut, FLOAT power_spectrum[])
 {
 	std::string filename;
 	FILE* pfile;
 
-	filename = useri.power_spectra_filename + convert_to_string(dist) + ".mat";
+	filename = partial_lutpw_filename(dist);
 
 	pfile = fopen(filename.c_str(), "rb");
+	if (NULL == pfile)
+	{
+		std::cerr << "error : cannot read the temporary file " << filename << std::endl;
+		return;
+	}
 
-	fread(power_spectrum, sizeof(FLOAT), dimlut, pfile);
+	if ((size_t)(dimlut) != fread(power_spectrum, sizeof(FLOAT), dimlut, pfile))
+		std::cerr << "error : temporary file " << filename << " is shorter than expected" << std::endl;
 
 	fclose(pfile);
+	std::remove(filename.c_str());
 }
 
 
@@ -537,7 +561,10 @@ bool load_one_column_file(std::string filename, std::vector<MY_TYPE> &vet)
 
 ui_variable* select_control(ui_variable* to_be_selected, std::list<ui_variable*> lst);
 
-/*This function starts the graphical user interface.*/
-void start_gui(std::string file_ui, bool flg_force_start_gui = false);
+/*This function starts the graphical user interface.
+If flg_force_start_gui is false (file given on the command line) the file is only loaded, and the GUI is opened only if the file asks for it ("start 0").
+Returns false if the file is invalid: the caller should stop, the file is not modified.
+In the GUI the user's file is written only after the values have been confirmed and checked with load().*/
+bool start_gui(std::string file_ui, bool flg_force_start_gui = false);
 
 #endif

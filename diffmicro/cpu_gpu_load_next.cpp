@@ -100,7 +100,7 @@ int dfd_main(int argc, char* argv[])
 	if (0 < path_ui.size())	if (true == useri.load(path_ui)) useri.variables_to_gui();
 
 	// start the graphical user interface
-	start_gui(path_ui, !flg_file_init);
+	if (false == start_gui(path_ui, !flg_file_init)) return 1;
 
 	init_log(useri.file_list.size());
 	general_stw.start();

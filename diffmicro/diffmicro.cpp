@@ -93,11 +93,14 @@ only the upper half of the averaged power spectra.
 		flg_file_init = false;
 	}
 
-	if (0 < path_ui.size())	if (true == useri.load(path_ui))
-		useri.variables_to_gui();
+	// interactive use: preload user.txt (if valid) into the GUI. With a file on the command line
+	// start_gui loads it (once, so that its error messages are not repeated)
+	if (false == flg_file_init)
+		if (0 < path_ui.size())	if (true == useri.load(path_ui))
+			useri.variables_to_gui();
 
-	// start the graphical user interface
-	start_gui(path_ui, !flg_file_init);
+	// start the graphical user interface (only if requested), or stop if the configuration file is invalid
+	if (false == start_gui(path_ui, !flg_file_init)) return EXIT_FAILURE;
 
 	if (useri.flg_graph_mode)
 		init_figure_enviroment();

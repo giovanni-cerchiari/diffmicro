@@ -36,6 +36,7 @@ This functions and classes are written for diffmicro.exe application.
 #include "stdafx.h"
 #include "diffmicro_io.h"
 #include "figure_opencv.h"
+#include <cstdio>
 
 
 diffmicro_user_interface useri;
@@ -533,37 +534,69 @@ void diffmicro_user_interface::close_window()
 	name = "";
 }
 
-void start_gui(std::string file_ui, bool force_start_gui)
+bool start_gui(std::string file_ui, bool force_start_gui)
 {
 	ui_variable *var;
+	bool flg;
+	std::string file_check;
 
 	if (false == force_start_gui)
 	{
+		// Non-interactive use: the configuration file was given on the command line.
+		// An invalid file is an error. It must not enter the GUI loop: with "start 1" all_setted()
+		// can be satisfied without a user (e.g. an empty image folder exists), so the loop would
+		// never end and would rewrite the user's file on every pass.
 		if (0 == file_ui.size())
 		{
-			file_ui = "user.txt";
-			force_start_gui = true;
+			std::cerr << "error : empty name of the configuration file" << std::endl;
+			return false;
 		}
+		if (false == useri.load(file_ui))
+		{
+			std::cerr << "error : invalid configuration file \"" << file_ui << "\" (see the message above). Nothing done, the file was not modified." << std::endl;
+			return false;
+		}
+		// the GUI controls must hold the values also without GUI: keyboard_refresh (used by waitkeyboard,
+		// e.g. at the end of main) waits until all_setted() is true
+		useri.variables_to_gui();
+		// "start 0" in a valid file asks for the GUI
+		if (true == useri.flg_start) return true;
 	}
 
-	while (false == useri.load(file_ui) || true == force_start_gui)
+	// Interactive use: the GUI helps to create/modify the file.
+	// The user must press start to confirm the values (also when they come from a valid file).
+	useri.variables_to_gui();
+	flg = false;
+	var = useri.get_variable(FLG_START); var->control->set_value(&flg);
+
+	while (true)
 	{
-		useri.variables_to_gui();
-		if (true == force_start_gui)
-		{
-			force_start_gui = false;
-			var = useri.get_variable(FLG_START); var->control->set_value(&force_start_gui);
-		}
 		while (false == useri.all_setted())
 		{
 			useri.show();
 			waitkeyboard(100);
 		}
 		useri.gui_to_variables();
-		useri.save(file_ui);
+
+		// all_setted() only checks the form of the values (e.g. a folder exists, not that it contains images).
+		// The values are checked with load() on a scratch copy, so that the user's file is written only with valid values.
+		file_check = file_ui + ".check.tmp";
+		flg = useri.save(file_check) && useri.load(file_check);
+		std::remove(file_check.c_str());
+		if (true == flg)
+		{
+			useri.save(file_ui);
+			break;
+		}
+
+		// wait for the user to correct the values and press start again (instead of retrying the same values forever)
+		std::cerr << "invalid settings (see the message above) : correct them and press start again" << std::endl;
+		flg = false;
+		var = useri.get_variable(FLG_START); var->control->set_value(&flg);
 	}
 
 	useri.close_window();
+	return true;
 }
 
 

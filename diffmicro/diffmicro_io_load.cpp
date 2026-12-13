@@ -226,12 +226,18 @@ bool diffmicro_user_interface::load(std::string file_ui)
 		{
 			if (entry.size() != 2)
 			{
-				std::cerr << "invalid path_images" << std::endl;
+				std::cerr << "invalid path_images : missing or empty value" << std::endl;
 				return false;
 			}
 
 			path = entry[1];
 			this->path_input = path;
+			// the path is later indexed at size()-1 and split to get the file names: refuse an empty one explicitly
+			if (0 == path.size())
+			{
+				std::cerr << "invalid path_images : empty path" << std::endl;
+				return false;
+			}
 //			if (false == list_directory(path, list_dir, list_file_tmp))
 			if (false == prep_file_list(this->path_input, this->file_list))
 			{
@@ -294,11 +300,16 @@ bool diffmicro_user_interface::load(std::string file_ui)
 		{
 			if (entry.size() != 2)
 			{
-				std::cerr << "invalid path_output" << std::endl;
+				std::cerr << "invalid path_output : missing or empty value" << std::endl;
 				return false;
 			}
 
 			this->path_power_spectra = entry[1];
+			if (0 == this->path_power_spectra.size())
+			{
+				std::cerr << "invalid path_output : empty path" << std::endl;
+				return false;
+			}
 			if (false == list_directory(this->path_power_spectra, list_dir, list_file_tmp))
 			{
 				std::cerr << "invalid path_output : " << this->path_power_spectra << std::endl;
@@ -390,15 +401,16 @@ bool diffmicro_user_interface::load(std::string file_ui)
 		for (i = 0; i < flg_valid_image.size(); ++i) flg_valid_image[i] = true;
 	}
 
-	if (0 == this->file_list.size())
+	// (missing tags are checked first: without path_images the file list is empty as well)
+	if ((false == flg_path) || /*(false == flg_pathtmp) || */(false == flg_pathout))
 	{
-		std::cerr << "input folder appears to be empty : " << this->path_input /*this->path_temporary*/ << std::endl;
+		std::cerr << "error : not enough information (path_images and path_output are required)" << std::endl;
 		return false;
 	}
 
-	if ((false == flg_path) || /*(false == flg_pathtmp) || */(false == flg_pathout))
+	if (0 == this->file_list.size())
 	{
-		std::cerr << "error : not enough information" << std::endl;
+		std::cerr << "input folder appears to be empty : " << this->path_input /*this->path_temporary*/ << std::endl;
 		return false;
 	}
 
@@ -473,5 +485,6 @@ bool diffmicro_user_interface::load(std::string file_ui)
 	std::cout << "delay_max : " << this->dist_max << std::endl;
 	std::cout << "path output : " << this->path_power_spectra << std::endl;
 
-	return flg_start;
+	// validity only: whether to open the GUI ("start" tag, flg_start) is decided by start_gui
+	return true;
 }

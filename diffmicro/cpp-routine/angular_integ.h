@@ -84,6 +84,14 @@ public:
 
 	angular_integrator(angular_integrator &ang_int)
 	{
+		// operator= tests m_dimside and may call clear(): the members must be valid before
+		m_dimside = 0;
+		m_size = 0;
+		m_w = NULL;
+		m_ind = NULL;
+		m_px_div = 0;
+		m_dimr = 0;
+		m_wr = NULL;
 		this->operator=(ang_int);
 	}
 
@@ -110,7 +118,11 @@ public:
 			m_px_div = 0;
 
 			m_dimr = 0;
-			m_wr = NULL;
+			if (m_wr != NULL)
+				{
+					delete[] m_wr;
+					m_wr = NULL;
+				}
 		}
 
 	/*!
@@ -159,6 +171,15 @@ public:
 
 			delete[] mat_one;
 
+			// def_alloc sizes the output for the three rings the corner pixel can touch, but the
+			// last of them may receive no weight at all (it happens for many matrix sides, e.g. 32, 128, 256:
+			// the farthest sub-pixel of the corner does not reach the outer ring). Its average would be 0/0 = NaN,
+			// so the trailing rings with zero weight are dropped from the output. Weights are non-negative,
+			// hence every pixel weight that falls in a dropped ring is exactly 0 and the other rings are unchanged.
+			// Interior rings always receive weight (checked for all sides up to 1100).
+			// The allocation of m_wr stays the original one (see operator=).
+			while ((m_dimr > 1) && (m_wr[m_dimr - 1] == (FLOAT_OUT)(0.))) --m_dimr;
+
 			/*
 			for(i=0; i<m_size; ++i)
 				{
@@ -178,6 +199,9 @@ public:
 			}
 
 		this->m_px_div = ang_int.m_px_div;
+		// m_dimr may have been reduced by init (trailing rings without weight): def_alloc allocates m_wr
+		// for the untrimmed size, so it is large enough, but m_dimr must be copied explicitly
+		this->m_dimr = ang_int.m_dimr;
 
 		std::memcpy(this->m_w, ang_int.m_w, 3 * m_size * sizeof(FLOAT_OUT));
 		std::memcpy(this->m_wr, ang_int.m_wr, m_dimr * sizeof(FLOAT_OUT));
@@ -191,7 +215,7 @@ public:
 	*/
 	void operator()(FLOAT_IN mat[], FLOAT_OUT integ[])
 	{
-		INDEX i, j;
+		INDEX i, j, k;
 		FLOAT_OUT mat_val;
 
 		memset(integ, 0, m_dimr * sizeof(FLOAT_OUT));
@@ -199,7 +223,12 @@ public:
 			{
 				mat_val = (FLOAT_OUT)(mat[i]);
 				for(j=0; j<3; ++j)
-					integ[m_ind[i] + j] += m_w[3*i + j] * mat_val;
+					{
+						// pixels near the corner may point to trailing rings that were dropped by init
+						// because their weight is zero: they must not be written (integ has m_dimr elements)
+						k = m_ind[i] + j;
+						if (k < m_dimr) integ[k] += m_w[3*i + j] * mat_val;
+					}
 			}
 	}
 
@@ -256,6 +285,8 @@ protected:
 
 
 			//DOVREBBE ESSERE GIUSTO MA HO UN DUBBIO
+			// (the size is right for the allocation, but the last ring can have zero weight:
+			// init reduces m_dimr afterwards to the rings that actually receive weight)
 			m_dimr = dimr_m_3 + 3;
 
 
