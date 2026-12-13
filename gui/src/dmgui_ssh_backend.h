@@ -54,7 +54,7 @@ public:
 
 private:
 	enum phase_t { IDLE, CHECKING, STARTING, FOLLOWING, WAITING, FETCHING_REST };
-	QProcess *new_ssh(const QString &script);
+	QProcess *new_ssh(const QString &script, bool allow_sharing = true);
 	void begin_follow();
 	void follow_ended(int code, QProcess::ExitStatus st);
 	void complete();
@@ -64,6 +64,7 @@ private:
 	void finish(int code, bool normal);
 
 	remote_profile m_profile;
+	run_request m_req;
 	phase_t m_phase = IDLE;
 	QPointer<QProcess> m_proc;
 	QByteArray m_partial[2];

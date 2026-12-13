@@ -119,7 +119,7 @@ if(DMGUI_BUILD_TESTS)
     set(DMGUI_REMOTE_TEST_GROUPS
       "quoting:quoting"
       "commands:command_lines,dmf_remote_validation,profiles_and_records"
-      "connection:connection_and_failures"
+      "connection:connection_and_failures,connection_sharing"
       "check:remote_form_and_check,remote_frames"
       "end_to_end:remote_tc_cpu,remote_fifo_cpu,remote_gpu_paths"
       "stop:remote_stop,remote_kill_after_timeout"

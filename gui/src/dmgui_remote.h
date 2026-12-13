@@ -10,6 +10,13 @@ dmgui_remote.h: runs on another computer through the system OpenSSH client (Phas
   same behaviour with every OpenSSH version (scp changed its remote path handling in OpenSSH 9).
 - Remote computer: POSIX shell (sh) and tools (cat, tail, wc, kill, mkdir, mv, nohup; setsid if present). Every
   command is sent as   sh -c '<script>'   so that the login shell only has to understand single quotes.
+- Connection sharing (Linux, macOS; option of the profile, on by default where supported, never on Windows whose
+  OpenSSH client has no ControlMaster): -o ControlMaster=auto -o ControlPath=<folder>/dmgui-%C -o ControlPersist=120.
+  The first ssh call to a computer starts a master connection in the background, the next calls (listing, frames,
+  status, stop, copies) reuse it without a new login; the master ends 120 s after the last use. Folder: the user's
+  runtime folder (XDG_RUNTIME_DIR, mode 0700), else <temp>/dmgui-ssh-<uid> created with mode 0700; no sharing if
+  neither is usable. A call that fails because of the sharing (control socket cannot be created, master gone, an
+  OpenSSH without %C) is repeated without it, and the sharing stays off for that computer until the GUI is closed.
 - Paths: user.txt paths (path_images, path_output, file_valid_images) are paths of the remote computer, used as
   written (relative ones are relative to the remote work folder). The profile paths (work folder, diffmicro
   executable, identity file excepted: it is local) may start with "~/": the remote $HOME.
@@ -67,6 +74,8 @@ struct remote_profile
 	QString diffmicro = "diffmicro";
 	/*!remote folder of the runs (created if needed); relative paths of user.txt are relative to it*/
 	QString work_folder = "~/diffmicro-runs";
+	/*!share one ssh connection between the calls (ControlMaster; ignored where not supported, see the file comment)*/
+	bool share_connection = true;
 
 	/*!user@host or host*/
 	QString destination() const;
@@ -89,9 +98,29 @@ on Windows 10 and later the OpenSSH client is C:\Windows\System32\OpenSSH\ssh.ex
 QString ssh_program();
 void set_ssh_program(const QString &path);
 /*!Arguments of ssh to run script on the remote computer:
--o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -T [-p port] [-i identity]
-[-l user] -- host "sh -c '<script>'".*/
-QStringList ssh_arguments(const remote_profile &p, const QString &script);
+-o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=4
+[-o ControlMaster=auto -o ControlPath=<folder>/dmgui-%C -o ControlPersist=120] -T [-p port] [-i identity] [-l user]
+-- host "sh -c '<script>'". The Control options when connection_sharing_active(p) and allow_sharing (the start of a
+run is sent without them: it is not repeated after a failure, see the file comment).*/
+QStringList ssh_arguments(const remote_profile &p, const QString &script, bool allow_sharing = true);
+
+/*!Connection sharing (ControlMaster) can be used with the ssh client of this system: false on Windows.*/
+bool connection_sharing_supported();
+/*!Folder of the control sockets ("" if none is usable: no sharing). Created with mode 0700 when needed.*/
+QString connection_sharing_dir();
+/*!The ssh calls to p use connection sharing now: enabled in the profile, supported, a control folder, and not turned
+off for this computer after a failure (disable_connection_sharing).*/
+bool connection_sharing_active(const remote_profile &p);
+/*!A failed ssh call (exit code, standard error) whose cause is the connection sharing: the control socket cannot be
+created or reached, the master has gone, or the ssh client does not know the ControlPath tokens.*/
+bool is_sharing_failure(int exit_code, const QString &stderr_text);
+/*!Turns the sharing off for p's computer until the GUI ends (why: shown by connection_sharing_note). true if it was
+active, i.e. the failed call can be repeated without it.*/
+bool disable_connection_sharing(const remote_profile &p, const QString &why);
+/*!Why the sharing is off for p's computer in this session ("" if it is not).*/
+QString connection_sharing_note(const remote_profile &p);
+/*!Turns the sharing on again for every computer (tests; a new GUI session starts with it on).*/
+void reset_connection_sharing();
 
 /*!Exit codes of the scripts below for problems found on the remote side (diffmicro uses 0..3, ssh 255).*/
 enum remote_exit_code

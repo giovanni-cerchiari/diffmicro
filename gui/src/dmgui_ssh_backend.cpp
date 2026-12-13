@@ -45,13 +45,13 @@ ssh_backend::~ssh_backend()
 	}
 }
 
-QProcess *ssh_backend::new_ssh(const QString &script)
+QProcess *ssh_backend::new_ssh(const QString &script, bool allow_sharing)
 {
 	QProcess *p = new QProcess(this);
 	m_proc = p;
 	m_err.clear();
 	p->setProgram(ssh_program());
-	p->setArguments(ssh_arguments(m_profile, script));
+	p->setArguments(ssh_arguments(m_profile, script, allow_sharing));
 	connect(p, &QProcess::errorOccurred, this, [this, p](QProcess::ProcessError e) {
 		if (p != m_proc || e != QProcess::FailedToStart) return;
 		const QString why = explain_ssh_failure(-1, QString(), m_profile.destination(), true);
@@ -108,6 +108,7 @@ run_status ssh_backend::override_status(QString &note) const
 bool ssh_backend::start(const run_request &req)
 {
 	if (running()) return false;
+	m_req = req;
 	m_partial[0].clear();
 	m_partial[1].clear();
 	m_override = run_status::NOT_STARTED;
@@ -154,6 +155,15 @@ bool ssh_backend::start(const run_request &req)
 			feed(p->readAllStandardError(), true, false);
 			m_proc = nullptr;
 			p->deleteLater();
+			if (st == QProcess::NormalExit && is_sharing_failure(code, QString::fromLocal8Bit(m_err)) &&
+				disable_connection_sharing(m_profile, QString::fromLocal8Bit(m_err)))
+			{
+				// the check again, without the connection sharing
+				emit output_line(connection_sharing_note(m_profile) + ": checking again without it", true);
+				m_phase = IDLE;
+				start(m_req);
+				return;
+			}
 			const QString why = explain_ssh_failure(code, QString::fromLocal8Bit(m_err), m_profile.destination());
 			if (st != QProcess::NormalExit || !why.isEmpty() || code >= 90)
 			{
@@ -181,7 +191,9 @@ bool ssh_backend::start(const run_request &req)
 	m_record.output_base = req.output_base;
 	m_record.state = "running";
 	m_phase = STARTING;
-	QProcess *p = new_ssh(script_start(m_profile, m_record.run_dir, args));
+	// without connection sharing: a start that failed is never repeated (it may have started the run), so it must
+	// not depend on a master connection that may have gone
+	QProcess *p = new_ssh(script_start(m_profile, m_record.run_dir, args), false);
 	connect(p, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this, [this, p](int code, QProcess::ExitStatus st) {
 		if (p != m_proc) return;
 		const QString out = QString::fromLocal8Bit(p->readAllStandardOutput());
@@ -293,6 +305,7 @@ void ssh_backend::follow_ended(int code, QProcess::ExitStatus st)
 			finish(-1, false);
 			return;
 		}
+		if (is_sharing_failure(code, err)) disable_connection_sharing(m_profile, err);   // the reconnection goes without it
 		QString why = explain_ssh_failure(code, err, m_profile.destination());
 		if (why.isEmpty()) why = QString("the connection to %1 ended (exit code %2)").arg(m_profile.destination()).arg(code);
 		connection_problem(why);
@@ -371,6 +384,12 @@ void ssh_backend::send_signal(const QString &sig)
 	connect(p, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this, [this, p, sig](int code, QProcess::ExitStatus) {
 		const QString err = QString::fromLocal8Bit(p->readAllStandardError()).trimmed();
 		const QString out = QString::fromLocal8Bit(p->readAllStandardOutput()).trimmed();
+		if (is_sharing_failure(code, err) && disable_connection_sharing(m_profile, err))
+		{
+			p->deleteLater();
+			send_signal(sig);   // again, without the connection sharing (the script checks that the run is still going)
+			return;
+		}
 		if (code != 0)
 		{
 			QString why = explain_ssh_failure(code, err, m_profile.destination());

@@ -10,13 +10,19 @@ This file is part of diffmicro-gui (diffmicro project), GNU GPL v3 or later (see
 #include <QEventLoop>
 #include <QFile>
 #include <QFileInfo>
+#include <QMap>
 #include <QPointer>
 #include <QRandomGenerator>
 #include <QRegularExpression>
 #include <QSettings>
+#include <QStandardPaths>
 #include <QTimer>
 
 #include <algorithm>
+#ifndef _WIN32
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 #include <string>
 #include <vector>
 
@@ -75,7 +81,7 @@ QString remote_profile::problem() const
 bool remote_profile::operator==(const remote_profile &o) const
 {
 	return name == o.name && host == o.host && user == o.user && port == o.port && identity == o.identity &&
-		diffmicro == o.diffmicro && work_folder == o.work_folder;
+		diffmicro == o.diffmicro && work_folder == o.work_folder && share_connection == o.share_connection;
 }
 
 static void write_profile(QSettings &s, const remote_profile &p)
@@ -87,6 +93,7 @@ static void write_profile(QSettings &s, const remote_profile &p)
 	s.setValue("identity", p.identity);
 	s.setValue("diffmicro", p.diffmicro);
 	s.setValue("work_folder", p.work_folder);
+	s.setValue("share_connection", p.share_connection);
 }
 
 static remote_profile read_profile(QSettings &s)
@@ -99,6 +106,7 @@ static remote_profile read_profile(QSettings &s)
 	p.identity = s.value("identity").toString();
 	p.diffmicro = s.value("diffmicro", "diffmicro").toString();
 	p.work_folder = s.value("work_folder", "~/diffmicro-runs").toString();
+	p.share_connection = s.value("share_connection", true).toBool();
 	return p;
 }
 
@@ -152,10 +160,108 @@ void set_ssh_program(const QString &path)
 	QSettings().setValue("ssh_executable", path);
 }
 
-QStringList ssh_arguments(const remote_profile &p, const QString &script)
+//------------------------------------------------------------------------------------------------
+// connection sharing
+
+bool connection_sharing_supported()
+{
+#ifdef _WIN32
+	return false;   // Win32-OpenSSH has no ControlMaster (no Unix sockets for it)
+#else
+	return true;
+#endif
+}
+
+#ifndef _WIN32
+// a folder for the control sockets: owned by us, mode 0700, a path ssh accepts in -o ControlPath=... (no white space,
+// no '%' that would be taken for a token) and short enough for a Unix socket (sun_path ~104 bytes) with "/dmgui-%C"
+// (%C: 40 hex characters)
+static bool usable_socket_dir(const QString &d, bool create)
+{
+	if (d.isEmpty() || d.contains(QRegularExpression("[\\s%\"']")) || d.toLocal8Bit().size() + 1 + 6 + 40 > 100) return false;
+	const QByteArray path = QFile::encodeName(d);
+	struct stat st;
+	if (0 != ::stat(path.constData(), &st))
+	{
+		if (!create || 0 != ::mkdir(path.constData(), 0700) || 0 != ::stat(path.constData(), &st)) return false;
+	}
+	return S_ISDIR(st.st_mode) && st.st_uid == ::getuid() && 0 == (st.st_mode & 077);
+}
+#endif
+
+QString connection_sharing_dir()
+{
+#ifdef _WIN32
+	return QString();
+#else
+	static QString dir;
+	static bool done = false;
+	if (done && (dir.isEmpty() || usable_socket_dir(dir, true))) return dir;
+	done = true;
+	dir.clear();
+	const QString runtime = QString::fromLocal8Bit(qgetenv("XDG_RUNTIME_DIR"));
+	if (!runtime.isEmpty() && usable_socket_dir(runtime, false)) dir = runtime;
+	else
+	{
+		const QString t = QDir::tempPath() + QString("/dmgui-ssh-%1").arg((qulonglong)(::getuid()));
+		if (usable_socket_dir(t, true)) dir = t;
+	}
+	return dir;
+#endif
+}
+
+static QMap<QString, QString> &sharing_off()
+{
+	static QMap<QString, QString> m;
+	return m;
+}
+
+static QString sharing_key(const remote_profile &p)
+{
+	return p.user + "@" + p.host + ":" + QString::number(p.port) + " " + p.identity;
+}
+
+bool connection_sharing_active(const remote_profile &p)
+{
+	return p.share_connection && connection_sharing_supported() && !sharing_off().contains(sharing_key(p)) &&
+		!connection_sharing_dir().isEmpty();
+}
+
+bool is_sharing_failure(int exit_code, const QString &err)
+{
+	if (exit_code != 255) return false;
+	static const QRegularExpression re("unix_listener|mux_client|muxclient|muxserver|control ?socket|controlpath|"
+		"controlmaster|control_persist|percent_expand|unknown key %|multiplex", QRegularExpression::CaseInsensitiveOption);
+	return err.contains(re);
+}
+
+bool disable_connection_sharing(const remote_profile &p, const QString &why)
+{
+	const bool was = connection_sharing_active(p);
+	if (!sharing_off().contains(sharing_key(p))) sharing_off().insert(sharing_key(p), why.trimmed());
+	return was;
+}
+
+QString connection_sharing_note(const remote_profile &p)
+{
+	const auto it = sharing_off().constFind(sharing_key(p));
+	if (it == sharing_off().constEnd()) return QString();
+	return "connection sharing turned off for " + p.destination() + " after: " + it.value();
+}
+
+void reset_connection_sharing()
+{
+	sharing_off().clear();
+}
+
+QStringList ssh_arguments(const remote_profile &p, const QString &script, bool allow_sharing)
 {
 	QStringList a = { "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "-o", "ServerAliveInterval=15",
-		"-o", "ServerAliveCountMax=4", "-T" };
+		"-o", "ServerAliveCountMax=4" };
+	if (allow_sharing && connection_sharing_active(p))
+		a << "-o" << "ControlMaster=auto" << "-o" << ("ControlPath=" + connection_sharing_dir() + "/dmgui-%C")
+		  << "-o" << "ControlPersist=120";
+	a << "-T";
 	if (p.port > 0) a << "-p" << QString::number(p.port);
 	if (!p.identity.isEmpty()) a << "-i" << p.identity;
 	if (!p.user.isEmpty()) a << "-l" << p.user;
@@ -348,6 +454,8 @@ ssh_result ssh_run(const remote_profile &p, const QString &script, const QByteAr
 	r.err = QString::fromLocal8Bit(proc.readAllStandardError());
 	if (!r.failed_to_start && !r.timed_out)
 		r.exit_code = (proc.exitStatus() == QProcess::NormalExit) ? proc.exitCode() : -1;
+	if (!r.failed_to_start && !r.timed_out && is_sharing_failure(r.exit_code, r.err) && disable_connection_sharing(p, r.err))
+		return ssh_run(p, script, input, timeout_ms);   // again, without the connection sharing
 	if (r.failed_to_start) r.problem = explain_ssh_failure(-1, QString(), p.destination(), true);
 	else if (r.timed_out) r.problem = QString("no answer from %1 within %2 s").arg(p.destination()).arg(timeout_ms / 1000);
 	else if (r.exit_code != 0)
@@ -539,6 +647,19 @@ void remote_fetch::on_end(int code, QProcess::ExitStatus st)
 	m_err += m_proc->readAllStandardError();
 	if (m_out) { m_out->remove(); delete m_out; m_out = nullptr; }
 	if (m_cancelled) { finish(false, "cancelled"); return; }
+	if (st == QProcess::NormalExit && 0 == m_bytes && 0 == m_index && is_sharing_failure(code, QString::fromLocal8Bit(m_err)) &&
+		disable_connection_sharing(m_profile, QString::fromLocal8Bit(m_err)))
+	{
+		// nothing copied: the same copy again, without the connection sharing
+		m_proc->disconnect(this);
+		m_proc->deleteLater();
+		m_proc = nullptr;
+		const remote_profile p = m_profile;
+		const QVector<QPair<QString, QString>> files = m_files;
+		const qint64 total = m_total;
+		start(p, files, total);
+		return;
+	}
 	for (int k = m_index; k < m_files.size(); ++k) m_failed << m_files[k].first;
 	if (st != QProcess::NormalExit || code != 0 || m_index < m_files.size())
 	{

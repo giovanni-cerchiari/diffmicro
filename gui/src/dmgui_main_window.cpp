@@ -231,6 +231,13 @@ void main_window::list_remote_images()
 		proc->deleteLater();
 		m_list_proc = nullptr;
 		if (!m_model->remote() || m_run->profile().name != p.name) return;
+		if (st == QProcess::NormalExit && is_sharing_failure(code, err) && disable_connection_sharing(p, err))
+		{
+			// the listing again, without the connection sharing
+			m_list_tried.clear();
+			QTimer::singleShot(0, this, [this]() { list_remote_images(); });
+			return;
+		}
 		if (st != QProcess::NormalExit || code != 0)
 		{
 			QString why = explain_ssh_failure(code, err, p.destination());

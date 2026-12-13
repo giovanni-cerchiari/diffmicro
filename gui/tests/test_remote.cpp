@@ -22,6 +22,7 @@ must have the same paths there (localhost). Skipped otherwise.
 #include "dmgui_run.h"
 #include "dmgui_ssh_backend.h"
 
+#include <QCheckBox>
 #include <QApplication>
 #include <QCryptographicHash>
 #include <QDir>
@@ -215,6 +216,7 @@ private slots:
 	void init()
 	{
 		QSettings().clear();
+		reset_connection_sharing();
 		qputenv("DMGUI_SSH", fake_ssh().toLocal8Bit());
 		qunsetenv("FAKE_SSH_FAIL");
 		qunsetenv("FAKE_SSH_FAIL_FILE");
@@ -271,11 +273,13 @@ private slots:
 		p.user = "bob";
 		p.port = 2222;
 		p.identity = "/keys/my key";
+		p.share_connection = false;   // connection sharing: see connection_sharing()
 		QStringList a = ssh_arguments(p, "true");
 		QCOMPARE(a, QStringList({ "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=4",
 			"-T", "-p", "2222", "-i", "/keys/my key", "-l", "bob", "--", "h.example", "sh -c 'true'" }));
 		remote_profile q;
 		q.host = "h";
+		q.share_connection = false;
 		QCOMPARE(ssh_arguments(q, "x y"), QStringList({ "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "-o", "ServerAliveInterval=15",
 			"-o", "ServerAliveCountMax=4", "-T", "--", "h", "sh -c 'x y'" }));
 		QCOMPARE(p.destination(), QString("bob@h.example"));
@@ -564,6 +568,131 @@ private slots:
 			qPrintable(w.runner()->status_text()));
 		qunsetenv("FAKE_SSH_FAIL");
 		QDir(dir).removeRecursively();
+	}
+
+	void connection_sharing()
+	{
+		// ControlMaster options: on by default where supported, off in the profile; a broken master -> plain connections
+		remote_profile q;
+		q.host = "h";
+		QVERIFY(q.share_connection);
+#ifdef _WIN32
+		QVERIFY(!connection_sharing_supported());
+		QVERIFY(!ssh_arguments(q, "x").join(' ').contains("Control"));
+		QSKIP("no connection sharing on Windows");
+#endif
+		QVERIFY(connection_sharing_supported());
+		const QString dir = connection_sharing_dir();
+		QVERIFY2(!dir.isEmpty(), "no folder for the control sockets");
+		QFileInfo di(dir);
+		QVERIFY(di.isDir());
+		QCOMPARE(di.permissions() & (QFile::ReadGroup | QFile::WriteGroup | QFile::ExeGroup | QFile::ReadOther | QFile::WriteOther | QFile::ExeOther),
+			QFile::Permissions());
+		QVERIFY(!dir.contains(' ') && !dir.contains('%'));
+		QCOMPARE(ssh_arguments(q, "x y"), QStringList({ "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "-o", "ServerAliveInterval=15",
+			"-o", "ServerAliveCountMax=4", "-o", "ControlMaster=auto", "-o", "ControlPath=" + dir + "/dmgui-%C", "-o", "ControlPersist=120",
+			"-T", "--", "h", "sh -c 'x y'" }));
+		// not for the start of a run
+		QVERIFY(!ssh_arguments(q, "x", false).join(' ').contains("Control"));
+		q.share_connection = false;
+		QVERIFY(!ssh_arguments(q, "x").join(' ').contains("Control"));
+		// saved with the profile; profiles saved before the option have it on
+		q.name = "a";
+		remote_profile r = q;
+		r.name = "b";
+		r.share_connection = true;
+		save_profiles({ q, r });
+		remote_profile l;
+		QVERIFY(find_profile("a", l) && !l.share_connection);
+		QVERIFY(find_profile("b", l) && l.share_connection);
+		QSettings().remove("remote_profiles/2/share_connection");   // profile "b" (arrays count from 1)
+		QVERIFY(find_profile("b", l) && l.share_connection);
+		profiles_dialog d;
+		QVERIFY(d.select("a"));
+		QVERIFY(d.share_connection()->isEnabled() && !d.share_connection()->isChecked());
+		d.share_connection()->setChecked(true);
+		QVERIFY(d.save());
+		QVERIFY(find_profile("a", l) && l.share_connection);
+
+		if (!have_diffmicro()) return;
+		// broken connection sharing (control socket cannot be created): the call is repeated without it, and the
+		// sharing stays off for that computer
+		const QString work = nasty_work("mux");
+		remote_profile p = fake_profile(work);
+		QVERIFY(p.share_connection);
+		const QString log = work_dir() + "/fake_ssh_mux.log";
+		QFile::remove(log);
+		qputenv("FAKE_SSH_LOG", log.toLocal8Bit());
+		QString version, message;
+		QVERIFY2(test_connection(p, version, message), qPrintable(message));   // sharing works (the fake ignores it)
+		QStringList calls = QString::fromUtf8(read_all(log)).split('\n', Qt::SkipEmptyParts);
+		QCOMPARE(calls.size(), 1);
+		QVERIFY(calls[0].contains("-o | ControlMaster=auto | -o | ControlPath=" + dir + "/dmgui-%C | -o | ControlPersist=120 | -T"));
+		qputenv("FAKE_SSH_FAIL", "mux");
+		QVERIFY2(test_connection(p, version, message), qPrintable(message));
+		QVERIFY(version.startsWith("diffmicro v."));
+		calls = QString::fromUtf8(read_all(log)).split('\n', Qt::SkipEmptyParts);
+		QCOMPARE(calls.size(), 3);
+		QVERIFY(calls[1].contains("ControlMaster=auto"));
+		QVERIFY(!calls[2].contains("Control"));
+		QVERIFY(!connection_sharing_active(p));
+		QVERIFY2(connection_sharing_note(p).contains("unix_listener"), qPrintable(connection_sharing_note(p)));
+		QVERIFY(!ssh_arguments(p, "x").join(' ').contains("Control"));
+		QVERIFY2(test_connection(p, version, message), qPrintable(message));
+		calls = QString::fromUtf8(read_all(log)).split('\n', Qt::SkipEmptyParts);
+		QCOMPARE(calls.size(), 4);
+		QVERIFY(!calls[3].contains("Control"));
+		// other computers keep it
+		remote_profile o = p;
+		o.host = "other.example";
+		QVERIFY(connection_sharing_active(o));
+
+		// listing, frame, check, run and copy with the sharing failing from the start
+		if (!have_data()) return;
+		reset_connection_sharing();
+		const QString d2 = fresh_dir("remote_mux");
+		QDir().mkpath(d2 + "/out");
+		QDir(main_window::remote_frame_cache()).removeRecursively();
+		const QString cfg = make_config("tc_cpu", d2 + "/user.txt", { { "path_output", d2 + "/out/" } });
+		main_window w;
+		QVERIFY(remote_window(w, cfg, p));   // listing: repeated without sharing
+		QVERIFY(!connection_sharing_active(p));
+		QCOMPARE(w.browser()->n_files(), 200);
+		reset_connection_sharing();
+		w.browser()->show_file(3);
+		QVERIFY(w.browser()->fetch_current());   // frame copy: repeated without sharing
+		QVERIFY(!w.browser()->values().empty());
+		QVERIFY(!connection_sharing_active(p));
+		reset_connection_sharing();
+		QVERIFY(w.runner()->check());
+		QVERIFY(wait_for([&]() { return !w.runner()->controller()->busy(); }, 60000));
+		QCOMPARE(w.runner()->controller()->status(), run_status::OK);
+		QVERIFY(!connection_sharing_active(p));
+		reset_connection_sharing();
+		QVERIFY(w.runner()->run());
+		QVERIFY(wait_for([&]() { return !w.runner()->controller()->busy(); }, 600000));
+		QCOMPARE(w.runner()->controller()->status(), run_status::OK);
+		QCOMPARE(w.runner()->controller()->exit_code(), 0);
+		const QString id = w.runner()->last_remote_run();
+		reset_connection_sharing();
+		copy_results_dialog *cd = w.open_copy_dialog(id);
+		QVERIFY(cd);
+		cd->set_destination(d2 + "/copy");
+		QVERIFY2(cd->copy_now(), qPrintable(cd->status_text()));
+		delete cd;
+		QVERIFY(!connection_sharing_active(p));
+		const QMap<QString, QByteArray> copied = folder_md5(d2 + "/copy"), remote_out = folder_md5(d2 + "/out");
+		QCOMPARE(copied.size(), 4);
+		for (auto it = copied.constBegin(); it != copied.constEnd(); ++it) QCOMPARE(it.value(), remote_out.value(it.key()));
+		// the start was sent without the sharing options, the other calls tried them first
+		calls = QString::fromUtf8(read_all(log)).split('\n', Qt::SkipEmptyParts);
+		int starts = 0;
+		for (const QString &c : calls) if (c.contains("dmgui-run")) { ++starts; QVERIFY(!c.contains("Control")); }
+		QCOMPARE(starts, 1);
+		qunsetenv("FAKE_SSH_FAIL");
+		qunsetenv("FAKE_SSH_LOG");
+		QDir(d2).removeRecursively();
+		QDir(work).removeRecursively();
 	}
 
 	//--------------------------------------------------------------------------------------------------------

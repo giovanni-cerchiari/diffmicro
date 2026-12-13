@@ -8,6 +8,8 @@
 #   FAKE_SSH_FAIL=hostkey    prints OpenSSH's unknown host key failure and exits 255
 #   FAKE_SSH_FAIL=changed    prints OpenSSH's changed host key warning and exits 255
 #   FAKE_SSH_FAIL=refused    prints "connect to host ... Connection refused" and exits 255
+#   FAKE_SSH_FAIL=mux        calls with -o ControlMaster=...: prints OpenSSH's error for a control socket that cannot
+#                            be created and exits 255 (connection sharing broken); calls without it work
 #   FAKE_SSH_FAIL_FILE=<f>   as FAKE_SSH_FAIL, read from a file at each call (to change it during a test)
 if [ -n "$FAKE_SSH_LOG" ]; then
 	first=1
@@ -17,9 +19,12 @@ if [ -n "$FAKE_SSH_LOG" ]; then
 	printf '\n' >> "$FAKE_SSH_LOG"
 fi
 batch=no
+control=
 while [ $# -gt 0 ]; do
 	case "$1" in
-		-o) [ "$2" = "BatchMode=yes" ] && batch=yes; shift 2 ;;
+		-o) [ "$2" = "BatchMode=yes" ] && batch=yes
+			case "$2" in ControlPath=*) control=${2#ControlPath=} ;; esac
+			shift 2 ;;
 		-p|-i|-l|-F|-S|-J|-c|-m|-E|-b|-L|-R|-D|-W|-O|-Q|-w|-e|-I|-B) shift 2 ;;
 		--) shift; break ;;
 		-*) shift ;;
@@ -39,6 +44,7 @@ case "$fail" in
 	hostkey) printf 'No ED25519 host key is known for %s and you have requested strict checking.\r\nHost key verification failed.\r\n' "$host" >&2; exit 255 ;;
 	changed) printf '@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@\n@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @\n@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@\nHost key verification failed.\n' >&2; exit 255 ;;
 	refused) echo "ssh: connect to host $host port 22: Connection refused" >&2; exit 255 ;;
+	mux) if [ -n "$control" ]; then echo "unix_listener: cannot bind to path $control.XXXXXXXXXXXXXXXX: No such file or directory" >&2; exit 255; fi ;;
 esac
 # sshd: the words of the command joined by spaces, run by the login shell with -c
 exec sh -c "$*"

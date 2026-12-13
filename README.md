@@ -160,8 +160,14 @@ through `cat` on the remote side.
   Files are written as `<name>.part` and renamed when complete.
 * Images: the image files of the remote `path_images` are listed over ssh; a frame is shown once copied into a local cache
   ("Fetch this frame", or "fetch on each change"); the valid-image file is not read.
-* Not done: connection sharing (ssh ControlMaster) is not used, each operation opens its own ssh connection; Windows as
-  the GUI side is untested (the remote side must be POSIX).
+* Connection sharing (Linux and macOS; profile option "share one ssh connection", on by default; not available with the
+  Windows OpenSSH client): the calls add `-o ControlMaster=auto -o ControlPath=<folder>/dmgui-%C -o ControlPersist=120`,
+  so the listing, frames, status, stop and copies reuse one login; the background master connection ends 120 s after
+  the last call. Control sockets in `$XDG_RUNTIME_DIR`, else `<temp>/dmgui-ssh-<uid>` (mode 0700). If a call fails
+  because of the sharing (socket cannot be created, master gone, an old OpenSSH without `%C`), it is repeated without
+  it and the sharing stays off for that computer until the GUI is closed ("Test connection" says so). The start of a run
+  never uses the sharing (it is not repeated after a failure).
+* Not done: Windows as the GUI side is untested (the remote side must be POSIX).
 
 **Input** 
 The input images are the files of one folder (`path_images`) whose names end with `.tif`, `.tiff` or `.png` (any case);

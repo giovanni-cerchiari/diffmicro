@@ -39,6 +39,7 @@ public:
 	/*!editors: name, host, user, identity, diffmicro, work_folder*/
 	QLineEdit *field(const QString &key) const { return m_edit.value(key); }
 	QSpinBox *port() const { return m_port; }
+	QCheckBox *share_connection() const { return m_share; }
 	/*!test_connection on the profile of the form; result in test_text()*/
 	bool test_selected();
 	QString test_text() const;
@@ -55,6 +56,7 @@ private:
 	QListWidget *m_list = nullptr;
 	QMap<QString, QLineEdit *> m_edit;
 	QSpinBox *m_port = nullptr;
+	QCheckBox *m_share = nullptr;
 	QLabel *m_test = nullptr;
 	QLabel *m_error = nullptr;
 };

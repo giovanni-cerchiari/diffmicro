@@ -126,6 +126,13 @@ profiles_dialog::profiles_dialog(QWidget *parent) : QDialog(parent)
 		"give the full path if Test connection does not find it");
 	line("work_folder", "remote work folder", "~/diffmicro-runs", "folder of the remote runs (created if needed): one sub-folder per run "
 		"with the configuration, the log, the process id and the exit code; relative paths of user.txt are relative to it");
+	m_share = new QCheckBox("share one ssh connection between the calls (ControlMaster)", g);
+	m_share->setToolTip(connection_sharing_supported()
+		? "the listing, frames, status, stop and copies reuse one connection (no new login each time); the connection "
+		  "closes 120 s after the last use. Turned off by itself for the session if the connection sharing fails"
+		: "not available with the OpenSSH client of Windows");
+	f->addRow(QString(), m_share);
+	connect(m_share, &QCheckBox::toggled, this, [this]() { store_form(); });
 	QPushButton *test = new QPushButton("Test connection", g);
 	test->setToolTip("ssh <host> <remote diffmicro> --version (keys only: never asks for a password)");
 	m_test = new QLabel(g);
@@ -174,8 +181,10 @@ void profiles_dialog::load_form(int k)
 	m_edit["diffmicro"]->setText(m_current >= 0 ? p.diffmicro : QString());
 	m_edit["work_folder"]->setText(m_current >= 0 ? p.work_folder : QString());
 	m_port->setValue(p.port);
+	m_share->setChecked(connection_sharing_supported() && p.share_connection);
 	for (QLineEdit *e : m_edit) e->setEnabled(m_current >= 0);
 	m_port->setEnabled(m_current >= 0);
+	m_share->setEnabled(m_current >= 0 && connection_sharing_supported());
 	m_test->clear();
 	m_loading = false;
 }
@@ -191,6 +200,7 @@ void profiles_dialog::store_form()
 	p.diffmicro = m_edit["diffmicro"]->text().trimmed();
 	p.work_folder = m_edit["work_folder"]->text().trimmed();
 	p.port = m_port->value();
+	if (connection_sharing_supported()) p.share_connection = m_share->isChecked();
 	m_loading = true;
 	if (QListWidgetItem *it = m_list->item(m_current)) it->setText(p.name.isEmpty() ? QString("(no name)") : p.name);
 	m_loading = false;
@@ -243,7 +253,8 @@ bool profiles_dialog::test_selected()
 	m_test->setStyleSheet("");
 	QString version, message;
 	const bool ok = test_connection(m_profiles[m_current], version, message);
-	m_test->setText(ok ? ("OK: " + version) : message);
+	const QString sharing = connection_sharing_note(m_profiles[m_current]);
+	m_test->setText((ok ? ("OK: " + version) : message) + (sharing.isEmpty() ? QString() : ("\n" + sharing.left(300))));
 	m_test->setStyleSheet(ok ? "color: #207020;" : "color: #b00020;");
 	if (ok) QSettings().setValue("remote_versions/" + m_profiles[m_current].name, version);
 	return ok;
