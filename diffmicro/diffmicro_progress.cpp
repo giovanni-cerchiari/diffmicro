@@ -151,7 +151,10 @@ void progress_done(run_control &rc, const char* status)
 	if (rc.on_done) rc.on_done(status);
 }
 
-bool stop_requested(const run_control &rc) { return (nullptr != rc.stop_flag) && rc.stop_flag->load(); }
+bool stop_requested(const run_control &rc)
+{
+	return ((nullptr != rc.stop_flag) && rc.stop_flag->load()) || ((nullptr != rc.stop_flag_2) && rc.stop_flag_2->load());
+}
 
 std::string output_temp_name(const std::string& final_name) { return final_name + ".part"; }
 

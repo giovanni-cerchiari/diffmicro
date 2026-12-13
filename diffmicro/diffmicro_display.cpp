@@ -40,6 +40,8 @@ Without a backend graph_mode_available() is false and the functions do nothing: 
 #include "diffmicro_display.h"
 #include "diffmicro_context.h"
 
+#include <chrono>
+
 bool graph_mode_available(const diffmicro_display_backend *backend)
 {
 	return (NULL != backend);
@@ -78,3 +80,14 @@ void display_power_spectrum_normal(dm_context &ctx, INDEX dist, STORE_REAL *pw) 
 void display_radial_lut(dm_context &ctx, INDEX dimy, INDEX dimx, INDEX dim_radial_lut, unsigned int* lut) { if (NULL != ctx.display_backend) ctx.display_backend->display_radial_lut(dimy, dimx, dim_radial_lut, lut); }
 void display_open_azhavg(dm_context &ctx, INDEX dimr) { if (NULL != ctx.display_backend) ctx.display_backend->display_open_azhavg(dimr); }
 void display_update_azhavg(dm_context &ctx, INDEX dimr, double* azhavg) { if (NULL != ctx.display_backend) ctx.display_backend->display_update_azhavg(dimr, azhavg); }
+
+bool live_due(dm_context &ctx, live_kind kind, bool last)
+{
+	if (nullptr == ctx.live) return false;
+	const std::int64_t now = (std::int64_t)(std::chrono::duration_cast<std::chrono::milliseconds>(
+		std::chrono::steady_clock::now().time_since_epoch()).count());
+	std::int64_t &prev = ctx.live_last_ms[kind];
+	if ((false == last) && (0 <= prev) && (now - prev < (std::int64_t)(ctx.live_settings.interval_ms))) return false;
+	prev = now;
+	return true;
+}

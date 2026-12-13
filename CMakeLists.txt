@@ -87,6 +87,7 @@ set(CORE_CXX_SOURCES
   ${SRC}/cpp-routine/prep_vet.cpp
   ${SRC}/cuda_check.cpp
   ${SRC}/diffmicro_display.cpp
+  ${SRC}/diffmicro_engine.cpp
   ${SRC}/diffmicro_io.cpp
   ${SRC}/diffmicro_io_load.cpp
   ${SRC}/diffmicro_log.cpp

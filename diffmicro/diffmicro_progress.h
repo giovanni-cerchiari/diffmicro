@@ -126,6 +126,8 @@ struct run_control
 	/*!stop request: the run ends at its next safe point when *stop_flag is true (nullptr: never). The command-line
 	program sets it from its SIGINT / SIGTERM handler, the engine from engine::request_stop.*/
 	const std::atomic<bool> *stop_flag = nullptr;
+	/*!a second stop flag (the engine's own flag when the caller also passes one); nullptr: none*/
+	const std::atomic<bool> *stop_flag_2 = nullptr;
 	/*!optional receivers of the protocol events (also without progress_lines); called with the progress mutex held
 	(they must not call back into the run control), from the thread that reports the event*/
 	std::function<void(const std::string &stage, std::uint64_t done, std::uint64_t total)> on_progress;

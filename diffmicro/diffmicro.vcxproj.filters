@@ -141,6 +141,9 @@
     <ClCompile Include="diffmicro_run.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="diffmicro_engine.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="diffmicro_ui.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -288,6 +291,12 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="diffmicro_context.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="diffmicro_engine.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="diffmicro_live.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="cuda_check.h">

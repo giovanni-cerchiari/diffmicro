@@ -513,6 +513,9 @@ int gpu_allocation(dm_context &ctx, int flg_mode, INDEX &nimages, INDEX &dimy, I
 
 		calc_sizes(ctx, 1, dim_power_spectrum, capacity, sizeof(STORE_REAL), ctx.s_power_spectra);
 		ctx.tot_calculation_memory = ctx.s_power_spectra.memory_tot;
+		// the averages start from 0 (the first update multiplies the old value by 0: a NaN left in the memory by an
+		// earlier run in the same process would survive it)
+		DM_CUDA(cudaMemset(ctx.dev_power_spectra_gpu, 0, ctx.s_power_spectra.memory_tot));
 		DM_CUDA(cudaMemcpy(ctx.dev_radial_lut_gpu, ram_radial_lut, ctx.s_radial_lut.memory_one, cudaMemcpyHostToDevice));
 		break;
 

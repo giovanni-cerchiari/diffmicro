@@ -340,6 +340,7 @@ struct tc_resources
 	int* d_azh_offs = NULL;
 	azh_entry* d_azh_ent = NULL;
 	double* d_azh_acc = NULL;
+	double* d_live_row = NULL; // one spectrum for the live views (no rows on the host)
 
 	void free_workspace()
 	{
@@ -357,7 +358,7 @@ struct tc_resources
 		for (int i = 0; i < 2; ++i) if (h_u16[i]) cudaFreeHost(h_u16[i]);
 		if (h_rows) cudaFreeHost(h_rows);
 		cudaFree(d_u16); cudaFree(d_real); cudaFree(d_fr); cudaFree(d_scale); cudaFree(d_mean); cudaFree(d_null);
-		cudaFree(d_lut); cudaFree(d_T); cudaFree(d_rows); cudaFree(d_azh_offs); cudaFree(d_azh_ent); cudaFree(d_azh_acc);
+		cudaFree(d_lut); cudaFree(d_T); cudaFree(d_rows); cudaFree(d_azh_offs); cudaFree(d_azh_ent); cudaFree(d_azh_acc); cudaFree(d_live_row);
 		if (st) cudaStreamDestroy(st);
 	}
 };
@@ -407,8 +408,11 @@ bool build_azh_map(dm_context &ctx, INDEX dimy, INDEX dimx, INDEX nfreq, const u
 }
 
 /*! Display and/or write the power spectrum of lag m given in look-up-table order. */
-void output_lag(dm_context &ctx, INDEX m, double* row_lut, std::vector<double>& normal, INDEX dimy, INDEX dimx, INDEX nfreq, INDEX dimr, MY_REAL* azh_avgs)
+void output_lag(dm_context &ctx, INDEX m, double* row_lut, std::vector<double>& normal, INDEX dimy, INDEX dimx, INDEX nfreq, INDEX dimr, MY_REAL* azh_avgs, INDEX nlags)
 {
+	if (live_due(ctx, LIVE_SPECTRUM, m + 1 == nlags)) ctx.live->power_spectrum(m, row_lut);
+	if (ctx.ui.flg_write_azimuthal_avg && live_due(ctx, LIVE_AZIMUTHAL, m + 1 == nlags))
+		ctx.live->azimuthal_average(m, &(azh_avgs[m * dimr]), m + 1);
 	if (ctx.ui.flg_graph_mode)
 	{
 		display_power_spectrum_r(ctx, m, row_lut);
@@ -599,6 +603,7 @@ bool calc_power_spectra_timecorr_gpu(dm_context &ctx, INDEX dimy, INDEX dimx, IN
 				dec[k % 2].join();
 				ctx.time_reading_from_disk.stop();
 				if (0 != derr.load()) run_fail("cannot read an image, or its size differs from the first image (see the messages above)");
+				if ((0 == g) && live_due(ctx, LIVE_IMAGE, false)) ctx.live->image(first, h);
 
 				tm.mark();
 				TC_CUDA(cudaMemcpyAsync(res.d_u16, h, cnt * npix * sizeof(unsigned short), cudaMemcpyHostToDevice, res.st));
@@ -718,7 +723,7 @@ bool calc_power_spectra_timecorr_gpu(dm_context &ctx, INDEX dimy, INDEX dimx, IN
 				ctx.time_from_device_to_host.stop();
 				for (size_t l = 0; l < nl; ++l)
 				{
-					output_lag(ctx, m0 + l, res.h_rows + l * nfreq, normal, dimy, dimx, nfreq, dimr, azh_avgs);
+					output_lag(ctx, m0 + l, res.h_rows + l * nfreq, normal, dimy, dimx, nfreq, dimr, azh_avgs, (INDEX)(N));
 					progress_update(ctx.rc, "azimuthal", ++prog_azh, (std::uint64_t)(N));
 					run_checkpoint(ctx.rc);
 				}
@@ -732,10 +737,31 @@ bool calc_power_spectra_timecorr_gpu(dm_context &ctx, INDEX dimy, INDEX dimx, IN
 				ctx.time_reading_from_disk.start();
 				read_mergedpartial_lutpw(ctx.rc, ctx.ui.power_spectra_filename, m, nfreq, row.data());
 				ctx.time_reading_from_disk.stop();
-				output_lag(ctx, m, row.data(), normal, dimy, dimx, nfreq, dimr, azh_avgs);
+				output_lag(ctx, m, row.data(), normal, dimy, dimx, nfreq, dimr, azh_avgs, (INDEX)(N));
 				progress_update(ctx.rc, "azimuthal", ++prog_azh, (std::uint64_t)(N));
 				run_checkpoint(ctx.rc);
 			}
+		}
+	}
+	else if (nullptr != ctx.live)
+	{
+		// no rows on the host (no spectrum files, no GRAPH_MODE): the live views get the azimuthal averages of the lags
+		// and, when all the wavevectors are still on the GPU (one group), the spectra of the lags that are due
+		std::vector<double> row;
+		if (1 == n_groups) TC_CUDA(cudaMalloc(&res.d_live_row, nfreq * sizeof(double)));
+		for (size_t m = 0; m < (size_t)(N); ++m)
+		{
+			const bool last = (m + 1 == (size_t)(N));
+			if ((1 == n_groups) && live_due(ctx, LIVE_SPECTRUM, last))
+			{
+				row.resize(nfreq);
+				pack_rows_kernel << <grid_for(nfreq), TC_BLOCK, 0, res.st >> > (1, m, nfreq, res.d_T, res.d_live_row);
+				TC_CUDA(cudaGetLastError());
+				TC_CUDA(cudaMemcpyAsync(row.data(), res.d_live_row, nfreq * sizeof(double), cudaMemcpyDeviceToHost, res.st));
+				TC_CUDA(cudaStreamSynchronize(res.st));
+				ctx.live->power_spectrum(m, row.data());
+			}
+			if (flg_azh && live_due(ctx, LIVE_AZIMUTHAL, last)) ctx.live->azimuthal_average(m, &(azh_avgs[m * dimr]), m + 1);
 		}
 	}
 	progress_finish(ctx.rc, "load", prog_load_total);

@@ -100,4 +100,14 @@ void display_radial_lut(dm_context &ctx, INDEX dimy, INDEX dimx, INDEX dim_radia
 void display_open_azhavg(dm_context &ctx, INDEX dimr);
 void display_update_azhavg(dm_context &ctx, INDEX dimr, double* azhavg);
 
+//--------------------------------------------------------------------------------------------------
+// Live views (ctx.live, diffmicro_live.h): rate control. A call site asks live_due() before it prepares and delivers
+// the data of a hook, so that nothing is copied for a hook that is not due.
+
+/*!kinds of rate-limited live hooks*/
+enum live_kind { LIVE_IMAGE = 0, LIVE_EXECUTION_MAP = 1, LIVE_SPECTRUM = 2, LIVE_AZIMUTHAL = 3 };
+/*!true if a live observer is set and the hook kind is due (at most one call per ctx.live_settings.interval_ms);
+last: the final value of a stage, always due (if an observer is set). Marks the hook as delivered when true.*/
+bool live_due(dm_context &ctx, live_kind kind, bool last);
+
 #endif

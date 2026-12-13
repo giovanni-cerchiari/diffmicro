@@ -61,7 +61,8 @@ only the upper half of the averaged power spectra.
 #include "correlation.h"
 #include "diffmicro_display.h"
 #include "diffmicro_progress.h"
-#include "diffmicro_run.h"
+#include "diffmicro_engine.h"
+#include "diffmicro_context.h"
 #include <atomic>
 #include <csignal>
 #include <new>
@@ -81,7 +82,8 @@ only the upper half of the averaged power spectra.
 #endif
 
 //------------------------------------------------------------------------------------------------
-// State of the command-line program (not of the computation, which is in the run context: diffmicro_run.h)
+// State of the command-line program (not of the computation, which is in the run context: diffmicro_context.h,
+// run by the engine: diffmicro_engine.h)
 
 /*!stop request of the run, set by SIGINT / SIGTERM (Windows: Ctrl-C / Ctrl-Break); the run checks it at its safe
 points (run_control::stop_flag). std::atomic<bool> is lock-free here, so the signal handler may set it.*/
@@ -422,7 +424,7 @@ static int diffmicro_main(int argc, char* argv[])
 		ctx.rc.progress_lines = flg_progress;
 		ctx.rc.stop_flag = &s_stop_flag;
 		ctx.display_backend = cli_display_backend();
-		code = diffmicro_run(ctx);
+		code = dm::engine::run(ctx);
 	}
 	// as before the run context: a failed or stopped run ends the program at once (no destructors / atexit handlers)
 	if (DIFFMICRO_EXIT_OK != code) std::_Exit(code);

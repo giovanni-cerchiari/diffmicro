@@ -74,6 +74,7 @@ static void run_body(dm_context &ctx)
 	if (false == load_image(ctx.image_ref, ctx.err(), ctx.ui.file_list[0], dimy, dimx, true, im.data()))
 		run_fail("cannot read the first image " + ctx.ui.file_list[0]);
 	if (ctx.ui.flg_graph_mode) display_read(ctx, im.data());
+	ctx.live_first_image = im.data(); // delivered to the live views once their geometry is known (calc_power_spectra)
 
 	if (!ctx.ui.flg_execution_mode)
 	{
@@ -109,6 +110,7 @@ static void run_body(dm_context &ctx)
 	if (false == calc_power_spectra(ctx, dimy, dimx))
 		run_fail("the computation failed (see the messages above)");
 
+	ctx.live_first_image = nullptr;
 	plot_dynamics(ctx, dimx);
 
 	//--------------------------------------------------------------

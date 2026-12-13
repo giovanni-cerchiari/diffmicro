@@ -454,7 +454,9 @@ int cpu_allocation(dm_context &ctx, int flg_mode, INDEX& nimages, INDEX& dimy, I
 	{
 	case DIFFMICRO_MODE_FIFO:
 		ctx.dev_images_cpu = new FFTW_COMPLEX[ctx.s_fft_images.dim * capacity];
-		ctx.dev_power_spectra_cpu = new FFTW_REAL[ctx.s_power_spectra.dim * capacity];
+		// zero-initialized: the first update of an average multiplies the old value by 0, which gives NaN if the memory
+		// happens to hold a NaN bit pattern (memory reused from an earlier run in the same process)
+		ctx.dev_power_spectra_cpu = new FFTW_REAL[ctx.s_power_spectra.dim * capacity]();
 		calc_sizes(ctx, 1, dim_power_spectrum, capacity, sizeof(CUFFT_COMPLEX), ctx.s_fft_images);
 		ctx.tot_memory_fft_images = ctx.s_fft_images.memory_tot;
 		calc_sizes(ctx, 1, dim_power_spectrum, capacity, sizeof(STORE_REAL), ctx.s_power_spectra);

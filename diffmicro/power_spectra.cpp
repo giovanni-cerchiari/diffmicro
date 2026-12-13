@@ -137,6 +137,7 @@ INDEX fifo_min::load_next(dm_context &ctx, INDEX ind_sot, std::vector<bool> &flg
 		if (false == load_image(ctx.image_ref, ctx.err(), ctx.ui.file_list[ind_file], dimy, dimx, true, m_im))
 			run_fail("cannot read the image " + ctx.ui.file_list[ind_file]);
 		ctx.time_reading_from_disk.stop();
+		if (live_due(ctx, LIVE_IMAGE, false)) ctx.live->image(ind_file, m_im);
 		if (1 == ctx.hw.image_to_dev(ctx, ind_fifo, image_mean[ind_file], m_im, false))
 		{
 			ctx.err() << "warning an image (index = " << ind_file << " appears to be null" << std::endl
@@ -155,6 +156,7 @@ INDEX fifo_min::load_next(dm_context &ctx, INDEX ind_sot, std::vector<bool> &flg
 		if (false == load_image(ctx.image_ref, ctx.err(), ctx.ui.file_list[ind_sot], dimy, dimx, true, m_im))
 			run_fail("cannot read the image " + ctx.ui.file_list[ind_sot]);
 		ctx.time_reading_from_disk.stop();
+		if (live_due(ctx, LIVE_IMAGE, false)) ctx.live->image(ind_sot, m_im);
 		if (1 == ctx.hw.image_to_dev(ctx, -1, image_mean[ind_sot], m_im, false))
 		{
 			ctx.err() << "warning an image (index = " << ind_sot << " appears to be null" << std::endl
@@ -198,8 +200,9 @@ void calc_diagonal(dm_context &ctx, INDEX starting_index, unsigned int power_spe
 		}
 
 		++i;
-		// progress and stop request only (no effect on the computation)
+		// progress, live view and stop request only (no effect on the computation)
 		progress_update(ctx.rc, "correlation", ++ctx.prog_corr, ctx.prog_corr_total);
+		if (live_due(ctx, LIVE_EXECUTION_MAP, false)) ctx.live->execution_map(ctx.ui.file_list.size(), ctx.execution_map.data());
 		run_checkpoint(ctx.rc);
 	}
 	// the steps skipped when all the averages of this group are complete count as done
@@ -227,6 +230,13 @@ void pw_save_and_azth_avg(dm_context &ctx, unsigned int *radial_lut, INDEX start
 				}
 
 			power_spectra_to_azhavg(ctx.azh, npw, ram_power_spectra, &(azh_avgs[starting_index * dimr]));
+			if (nullptr != ctx.live)
+				for (INDEX kk = 0; kk < npw; ++kk)
+				{
+					const INDEX lag = kk + starting_index;
+					if (live_due(ctx, LIVE_AZIMUTHAL, lag == ctx.live_last_lag))
+						ctx.live->azimuthal_average(lag, &(azh_avgs[lag * dimr]), lag + 1);
+				}
 
 			//--------------------------------------------------------------------
 			// Hi,yes, always me, welcome Mojtaba!
@@ -311,7 +321,7 @@ bool calc_power_spectra(dm_context &ctx, INDEX dimy, INDEX dimx)
 
 
 	// thread init
-	INDEX dimr;
+	INDEX dimr = 0;
 	MY_REAL *azh_avgs = NULL;
 
 	std::string filename;
@@ -383,6 +393,12 @@ bool calc_power_spectra(dm_context &ctx, INDEX dimy, INDEX dimx)
 	// outputs are written under temporary names and renamed at the end of a successful run (diffmicro_progress.h)
 	run_checkpoint(ctx.rc);
 	ctx.out() <<"calculating power spectra ..."<<std::endl;
+	// live views: what the run will deliver (the last lag is set again by the FIFO path, from delay_max)
+	ctx.live_last_lag = (0 < nimages) ? nimages - 1 : 0;
+	if (nullptr != ctx.live)
+		ctx.live->geometry(dimx, dimy, nimages, (true == ctx.ui.flg_write_azimuthal_avg) ? dimr : 0,
+			DIFFMICRO_MODE_FIFO == ctx.ui.execution_mode, ctx.dim_radial_lut, ctx.ram_radial_lut);
+	if ((nullptr != ctx.live_first_image) && live_due(ctx, LIVE_IMAGE, true)) ctx.live->image(0, ctx.live_first_image);
 	//---------------------------------------------------------------------
 	// this we need later to show the azimuthal averages
 	if (ctx.ui.flg_graph_mode)
@@ -400,6 +416,7 @@ bool calc_power_spectra(dm_context &ctx, INDEX dimy, INDEX dimx)
 			                      power_spectra_avg_counter, ram_power_spectra, azh_avgs);
 		if (ctx.ui.flg_graph_mode)
 			display_average_counter(ctx, ctx.ui.file_list.size(), power_spectra_avg_counter);
+		if (nullptr != ctx.live) ctx.live->average_counter(ctx.ui.file_list.size(), power_spectra_avg_counter);
 
 		break;
 	case DIFFMICRO_MODE_TIMECORRELATION:
@@ -426,6 +443,7 @@ bool calc_power_spectra(dm_context &ctx, INDEX dimy, INDEX dimx)
 			power_spectra_avg_counter[i] = nimages - i;
 
 		}
+		if (nullptr != ctx.live) ctx.live->average_counter(nimages, power_spectra_avg_counter);
 		break;
 	default:
 		break;
@@ -435,6 +453,7 @@ bool calc_power_spectra(dm_context &ctx, INDEX dimy, INDEX dimx)
 		display_image_mean(ctx, ctx.ui.file_list.size(), image_mean);
 		display_wait(ctx, 100);
 	}
+	if (nullptr != ctx.live) ctx.live->image_means(nimages, image_mean);
 
 	ctx.out() << "... power spectra calculated" << std::endl;
 
@@ -544,6 +563,7 @@ void calc_power_spectra_fifo(dm_context &ctx, INDEX nimages, INDEX &useri_dist_m
 	{
 		useri_dist_max = ctx.ui.dist_max;
 	}
+	ctx.live_last_lag = useri_dist_max;
 
 	group = std::div((long long)(useri_dist_max), (long long)(ctx.s_power_spectra.numerosity));
 	n_group = (INDEX)(group.quot);
@@ -602,6 +622,7 @@ void calc_power_spectra_fifo(dm_context &ctx, INDEX nimages, INDEX &useri_dist_m
 	}
 	//-------------------------------------------------------------------------
 	update_execution_map(ctx, ctx.ui.file_list.size(), ctx.execution_map.data());
+	if (live_due(ctx, LIVE_EXECUTION_MAP, true)) ctx.live->execution_map(ctx.ui.file_list.size(), ctx.execution_map.data());
 	progress_finish(ctx.rc, "correlation", ctx.prog_corr_total);
 	progress_finish(ctx.rc, "azimuthal", ctx.prog_azh_total);
 }
@@ -669,6 +690,7 @@ void load_memory_for_time_correlation(dm_context &ctx, INDEX dimx, INDEX dimy, I
 		if (false == load_image(ctx.image_ref, ctx.err(), ctx.ui.file_list[ifile], dimy, dimx, true, m_im))
 			run_fail("cannot read the image " + ctx.ui.file_list[ifile]);
 		ctx.time_reading_from_disk.stop();
+		if (live_due(ctx, LIVE_IMAGE, false)) ctx.live->image(ifile, m_im);
 		if (1 == ctx.hw.image_to_dev(ctx, -1, image_mean[ifile], m_im, false))
 		{
 			ctx.err() << "warning an image (index = " << ifile << " appears to be null" << std::endl
@@ -748,6 +770,10 @@ void power_spectra_from_dev(dm_context &ctx, INDEX n_pw, unsigned int* radial_lu
 			display_wait(ctx, 10);
 		}
 	}
+	if (nullptr != ctx.live)
+		for (INDEX kk = 0; kk < n_pw; ++kk)
+			if (live_due(ctx, LIVE_SPECTRUM, kk + start_dist_display == ctx.live_last_lag))
+				ctx.live->power_spectrum(kk + start_dist_display, &(power_spectrum_r[kk * ctx.s_power_spectra.dim]));
 	//---------------------------------------------------------------
 
 	for (i = 0; i < n_pw; ++i)

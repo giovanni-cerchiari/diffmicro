@@ -48,6 +48,7 @@ run only read it, as before). Several contexts may exist, but CUDA / FFTW runs m
 #include "diffmicro_display.h"
 #include "diffmicro_progress.h"
 #include "angular_avg.h"
+#include "diffmicro_live.h"
 
 #include <atomic>
 #include <cstdint>
@@ -109,37 +110,6 @@ struct dm_image_reference
 	int rows = 0, cols = 0;
 	size_t elem = 0;
 	std::string file;
-};
-
-/*!Receiver of the intermediate results of a run (live views; successor of the GRAPH_MODE windows).
-Called from the thread of the run, with data that is valid only during the call (copy what is kept). The engine calls
-the methods at a limited rate (see dm_live_settings); the final values of a stage are always delivered. A method must
-return quickly and must not call into the engine (except request_stop). Implemented by diffmicro_engine.h (dm::live_observer).*/
-struct dm_live_sink
-{
-	virtual ~dm_live_sink() {}
-	/*!geometry of the run: image size, number of images, number of radial bins (0: no azimuthal averages), FIFO or not,
-	the radial look-up table (index of the half-plane spectrum, dimy/2 x dimx, of each stored wavevector)*/
-	virtual void geometry(INDEX dimx, INDEX dimy, INDEX nimages, INDEX dimr, bool fifo, INDEX nlut, const unsigned int *lut) = 0;
-	/*!an image of the series (index in the run's list), 16-bit pixels, dimx * dimy, row-major*/
-	virtual void image(INDEX index, const unsigned short *pixels) = 0;
-	/*!execution map of the FIFO mode, n x n (row: image subtracted, column: image of the FIFO; value: differences)*/
-	virtual void execution_map(INDEX n, const unsigned char *map) = 0;
-	/*!power spectrum of a lag in look-up-table order (nlut values, see geometry)*/
-	virtual void power_spectrum(INDEX lag, const STORE_REAL *pw_lut) = 0;
-	/*!azimuthal average of a lag (dimr values); lags_done: lags whose average is known so far*/
-	virtual void azimuthal_average(INDEX lag, const MY_REAL *azh, INDEX lags_done) = 0;
-	/*!number of averages per lag (n values)*/
-	virtual void average_counter(INDEX n, const unsigned int *counter) = 0;
-	/*!image means (n values, DC term of the scaled image FFT as in _average.vet)*/
-	virtual void image_means(INDEX n, const STORE_REAL *means) = 0;
-};
-
-/*!Rate control of the live hooks.*/
-struct dm_live_settings
-{
-	/*!minimum time between two calls of the same kind (ms); final values are delivered anyway*/
-	int interval_ms = 100;
 };
 
 /*!The state of one run. See the file comment.*/
@@ -267,11 +237,15 @@ struct dm_context
 	const diffmicro_display_backend *display_backend = nullptr;
 	/*!GRAPH_MODE windows are open (open_graph_mode)*/
 	bool graph_mode_open = false;
-	/*!live views; nullptr: none*/
-	dm_live_sink *live = nullptr;
-	dm_live_settings live_settings;
-	/*!time of the last call of each live hook (diffmicro_display.cpp)*/
-	std::int64_t live_last_ms[8] = { 0, 0, 0, 0, 0, 0, 0, 0 };
+	/*!live views (diffmicro_live.h); nullptr: none*/
+	dm::live_observer *live = nullptr;
+	dm::live_settings live_settings;
+	/*!the first image of the series (read by diffmicro_run before the computation), for the live views*/
+	const unsigned short *live_first_image = nullptr;
+	/*!last lag whose spectrum / azimuthal average the run delivers (the final value of the live hooks)*/
+	INDEX live_last_lag = 0;
+	/*!time of the last call of each kind of live hook (diffmicro_display.cpp), -1: never*/
+	std::int64_t live_last_ms[8] = { -1, -1, -1, -1, -1, -1, -1, -1 };
 };
 
 #endif
