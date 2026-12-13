@@ -4,7 +4,9 @@
 # Inside the diffmicro build: option DIFFMICRO_BUILD_QTFIGURE (default ON when Qt 6 is found).
 # Alone:   cmake -S qtfigure -B build_qtfigure -DCMAKE_PREFIX_PATH=<Qt 6 prefix> && cmake --build build_qtfigure
 #
-# Targets: qcustomplot (static), qtfigure (static), test_qtfigure (QTFIGURE_BUILD_TESTS).
+# Targets: qcustomplot (static), qtfigure (static), qtfigure_demo (QTFIGURE_BUILD_DEMO), test_qtfigure (QTFIGURE_BUILD_TESTS).
+# The demo reads diffmicro output folders with the diffmicro_format library (target of the diffmicro build, or built
+# here from ../diffmicro/format when qtfigure is built alone).
 
 cmake_minimum_required(VERSION 3.18)
 if(NOT DEFINED PROJECT_NAME)
@@ -18,6 +20,7 @@ else()
   set(QTFIGURE_STANDALONE OFF)
 endif()
 
+option(QTFIGURE_BUILD_DEMO "qtfigure_demo program" ON)
 option(QTFIGURE_BUILD_TESTS "qtfigure tests (Qt Test, run offscreen)" ON)
 
 find_package(Qt6 REQUIRED COMPONENTS Widgets PrintSupport Svg)
@@ -43,6 +46,23 @@ set_target_properties(qtfigure PROPERTIES AUTOMOC ON CXX_STANDARD 17 CXX_STANDAR
 target_include_directories(qtfigure PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(qtfigure PUBLIC qcustomplot Qt6::Widgets Qt6::PrintSupport Qt6::Svg)
 target_compile_options(qtfigure PRIVATE $<$<CXX_COMPILER_ID:GNU,Clang>:-Wall -Wextra>)
+
+# ---- demo -----------------------------------------------------------------------------------
+if(QTFIGURE_BUILD_DEMO)
+  set(QTFIGURE_DMF_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../diffmicro/format)
+  if(NOT TARGET diffmicro_format AND EXISTS ${QTFIGURE_DMF_DIR}/dmf_outputs.cpp)
+    add_library(diffmicro_format STATIC ${QTFIGURE_DMF_DIR}/dmf_config.cpp ${QTFIGURE_DMF_DIR}/dmf_outputs.cpp)
+    target_include_directories(diffmicro_format PUBLIC ${QTFIGURE_DMF_DIR})
+    set_target_properties(diffmicro_format PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
+  endif()
+  add_executable(qtfigure_demo demo/qtfigure_demo.cpp)
+  set_target_properties(qtfigure_demo PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
+  target_link_libraries(qtfigure_demo PRIVATE qtfigure)
+  if(TARGET diffmicro_format)
+    target_link_libraries(qtfigure_demo PRIVATE diffmicro_format)
+    target_compile_definitions(qtfigure_demo PRIVATE QTFIGURE_DEMO_WITH_DMF)
+  endif()
+endif()
 
 # ---- tests ------------------------------------------------------------------------------------
 if(QTFIGURE_BUILD_TESTS)
