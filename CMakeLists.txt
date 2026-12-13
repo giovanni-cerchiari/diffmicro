@@ -182,6 +182,11 @@ if(DIFFMICRO_BUILD_TESTS)
                 -DREF=${DIFFMICRO_TESTDATA_DIR}/conv_after/${case} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/test_work/cli_${case}
                 -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli_run.cmake)
     endforeach()
+    # the configuration window / graph windows of earlier versions: messages and exit codes, GRAPH_MODE 1 without graphs
+    add_test(NAME cli_legacy_gui
+      COMMAND ${CMAKE_COMMAND} -DBIN=$<TARGET_FILE:diffmicro> -DCFG=${DIFFMICRO_TESTDATA_DIR}/cfg_tc_cpu.txt
+              -DREF=${DIFFMICRO_TESTDATA_DIR}/conv_after/tc_cpu -DOUT=${CMAKE_CURRENT_BINARY_DIR}/test_work/cli_legacy_gui
+              -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli_legacy_gui.cmake)
     add_test(NAME cli_check_invalid
       COMMAND ${CMAKE_COMMAND} -DBIN=$<TARGET_FILE:diffmicro> -DCFG=${DIFFMICRO_TESTDATA_DIR}/cfg_tc_cpu.txt
               -DOUT=${CMAKE_CURRENT_BINARY_DIR}/test_work/cli_check_invalid -DINVALID=1
