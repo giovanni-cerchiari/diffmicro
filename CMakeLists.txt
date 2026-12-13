@@ -132,7 +132,19 @@ else()
   add_executable(diffmicro ${CXX_SOURCES} ${CUDA_SOURCES})
 endif()
 
+# version string (diffmicro --version): "git describe" of the sources, regenerated at every build
+# (the header is rewritten only when the description changes). Without git: a fixed text.
+set(DIFFMICRO_VERSION_HEADER ${CMAKE_CURRENT_BINARY_DIR}/generated/diffmicro_version_git.h)
+add_custom_target(diffmicro_version
+  COMMAND ${CMAKE_COMMAND} -DSRC_DIR=${CMAKE_CURRENT_SOURCE_DIR} -DOUT=${DIFFMICRO_VERSION_HEADER}
+          -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/diffmicro_version.cmake
+  BYPRODUCTS ${DIFFMICRO_VERSION_HEADER}
+  COMMENT "diffmicro version from git describe")
+add_dependencies(diffmicro diffmicro_version)
+target_compile_definitions(diffmicro PRIVATE DIFFMICRO_HAVE_VERSION_HEADER)
+
 target_include_directories(diffmicro PRIVATE
+  ${CMAKE_CURRENT_BINARY_DIR}/generated
   ${SRC} ${SRC}/cpp-routine
   ${FFTW3_INCLUDE_DIR} ${OpenCV_INCLUDE_DIRS})
 
