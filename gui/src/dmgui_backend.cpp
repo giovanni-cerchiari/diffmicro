@@ -3,6 +3,8 @@ This file is part of diffmicro-gui (diffmicro project), GNU GPL v3 or later (see
 */
 #include "dmgui_backend.h"
 
+#include <QDir>
+#include <QFile>
 #include <QPointer>
 #include <QTimer>
 
@@ -10,12 +12,29 @@ namespace dmgui {
 
 local_backend::local_backend(QObject *parent) : run_backend(parent) {}
 
+bool local_backend::stop_file_mode()
+{
+#ifdef Q_OS_WIN
+	return true;
+#else
+	return qEnvironmentVariable("DMGUI_STOP_FILE") == "1";
+#endif
+}
+
+void local_backend::touch_stop_file()
+{
+	if (m_stop_file.isEmpty()) return;
+	QFile f(m_stop_file);
+	if (f.open(QIODevice::WriteOnly)) f.close();
+}
+
 local_backend::~local_backend()
 {
 	if (m_proc && m_proc->state() != QProcess::NotRunning)
 	{
 		// the GUI is closing during a run: ask for a clean stop, then make sure the process ends
-		m_proc->terminate();
+		if (m_stop_file.isEmpty()) m_proc->terminate();
+		else touch_stop_file();
 		if (!m_proc->waitForFinished(5000))
 		{
 			m_proc->kill();
@@ -34,6 +53,22 @@ bool local_backend::start(const run_request &req)
 	m_started = false;
 	m_output_seen = false;
 	m_stop_deferred = false;
+	m_stop_dir.reset();
+	m_stop_file.clear();
+	QStringList args = req.arguments;
+	if (stop_file_mode())
+	{
+		// a fresh folder per run: the file cannot exist before the stop request
+		m_stop_dir.reset(new QTemporaryDir(QDir(QDir::tempPath()).filePath("diffmicro-gui-stop-XXXXXX")));
+		if (m_stop_dir->isValid())
+		{
+			m_stop_file = QDir::toNativeSeparators(m_stop_dir->filePath("stop"));
+			// before the configuration file (the last argument)
+			const int at = args.isEmpty() ? 0 : int(args.size()) - 1;
+			args.insert(at, m_stop_file);
+			args.insert(at, "--stop-file");
+		}
+	}
 	if (!req.working_dir.isEmpty()) m_proc->setWorkingDirectory(req.working_dir);
 	QProcess *p = m_proc;
 	connect(p, &QProcess::readyReadStandardOutput, this, [this, p]() { if (p == m_proc) read_channel(QProcess::StandardOutput, false); });
@@ -47,9 +82,10 @@ bool local_backend::start(const run_request &req)
 		if (p != m_proc) return;
 		read_channel(QProcess::StandardOutput, true);
 		read_channel(QProcess::StandardError, true);
+		m_stop_dir.reset();   // the stop file and its folder (the file name stays readable: stop_file())
 		emit finished(code, st == QProcess::NormalExit);
 	});
-	m_proc->start(req.program, req.arguments, QIODevice::ReadOnly);
+	m_proc->start(req.program, args, QIODevice::ReadOnly);
 	return true;
 }
 
@@ -85,6 +121,8 @@ void local_backend::read_channel(QProcess::ProcessChannel ch, bool flush)
 void local_backend::request_stop()
 {
 	if (!running()) return;
+	// stop file: read by diffmicro once it runs its main(), no early-signal window to wait for
+	if (!m_stop_file.isEmpty()) { touch_stop_file(); return; }
 	if (m_output_seen) { stop_now(); return; }
 	// nothing written yet: the program may still be loading its libraries, before its SIGTERM handler exists
 	m_stop_deferred = true;

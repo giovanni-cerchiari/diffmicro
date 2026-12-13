@@ -14,6 +14,9 @@ engine's stop flag, live views).
 #include <QProcess>
 #include <QString>
 #include <QStringList>
+#include <QTemporaryDir>
+
+#include <memory>
 
 #include "dmgui_progress.h"
 
@@ -76,9 +79,11 @@ signals:
 };
 
 /*!Runs diffmicro on this computer with QProcess.
-Stop: QProcess::terminate(), i.e. SIGTERM on Linux / macOS. On Windows terminate() posts WM_CLOSE, which a console
-program ignores: there a stop ends with kill() after the stop timeout of the controller (untested, no Windows build
-here; diffmicro reacts to Ctrl-Break, which needs the process started in its own console group).*/
+Stop: QProcess::terminate(), i.e. SIGTERM, on Linux / macOS. On Windows terminate() posts WM_CLOSE, which a console
+program never receives: there the program is started with "--stop-file <temporary folder>/stop" (before the
+configuration argument) and a stop creates that file; diffmicro polls it every 0.1 s and stops as for SIGTERM
+(exit code 3). The temporary folder is removed when the process has ended. Stop-file mode also on other systems with
+the environment variable DMGUI_STOP_FILE=1 (tests). kill() is QProcess::kill() (SIGKILL / TerminateProcess).*/
 class local_backend : public run_backend
 {
 	Q_OBJECT
@@ -91,8 +96,16 @@ public:
 	void kill() override;
 	bool running() const override;
 	qint64 process_id() const override;
+	/*!true: stops through --stop-file (Windows, or DMGUI_STOP_FILE=1), false: SIGTERM*/
+	static bool stop_file_mode();
+	/*!the stop file of the current / last run ("" in SIGTERM mode)*/
+	QString stop_file() const { return m_stop_file; }
 
 private:
+	/*!creates the stop file (stop-file mode)*/
+	void touch_stop_file();
+	std::unique_ptr<QTemporaryDir> m_stop_dir;
+	QString m_stop_file;
 	void read_channel(QProcess::ProcessChannel ch, bool flush);
 	QProcess *m_proc = nullptr;
 	void stop_now();

@@ -138,7 +138,9 @@ computer or a remote one).
   refused while the configuration is invalid. A saved, unchanged configuration runs from its file; with unsaved changes
   the content of the form runs from a temporary copy (the file is not written without Save). The working directory is
   the folder of the file. Stop sends SIGTERM (diffmicro removes its temporary files and earlier results stay), and
-  SIGKILL after the stop timeout (Settings). Runs started from the GUI use `--set start=1` when the file has `start 0`.
+  SIGKILL after the stop timeout (Settings). On Windows, where a console program cannot receive a termination request
+  from QProcess, the program is started with `--stop-file <temporary folder>/stop` and Stop creates that file (same
+  clean stop, exit code 3); `DMGUI_STOP_FILE=1` selects this mode on Linux too (tests). Runs started from the GUI use `--set start=1` when the file has `start 0`.
 * Results: opened by itself after a successful run, or by hand for older runs (File > Open results folder): azimuthal
   averages versus lag for chosen q bins and versus q for chosen lags (log axes; choose in the lists or double click on
   the other plot); the q axis is the bin index k by default, or q = 2&pi; k M / (N p) in rad/&micro;m when a camera pixel

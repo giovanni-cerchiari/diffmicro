@@ -106,7 +106,7 @@ if(DMGUI_BUILD_TESTS)
     "png_input:cli_png_input"
     "run_refused:run_refused_invalid,run_missing_executable"
     "end_to_end:e2e_tc_cpu,e2e_fifo_cpu,e2e_gpu_paths,e2e_unsaved_copy"
-    "stop:stop_keeps_earlier_results,stop_right_after_start,stop_timeout_kills"
+    "stop:stop_keeps_earlier_results,stop_right_after_start,stop_with_stop_file,stop_timeout_kills"
     "results_viewer:results_values_equal_dmf,results_q_axis,results_incomplete_and_bases"
     "main_window:settings_and_recent_files,screenshots")
   foreach(group ${DMGUI_TEST_GROUPS})

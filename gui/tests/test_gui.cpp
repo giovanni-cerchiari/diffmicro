@@ -889,6 +889,61 @@ private slots:
 		}
 	}
 
+	/*!Stop through --stop-file (the Windows mechanism; DMGUI_STOP_FILE=1 forces it here): the program gets
+	"--stop-file <file>" before the configuration, a stop creates the file, diffmicro ends with exit code 3, the earlier
+	results stay, the temporary folder of the file is removed. Also a stop at once after the start (no deferral needed).*/
+	void stop_with_stop_file()
+	{
+		if (!have_diffmicro() || !have_data()) QSKIP("no diffmicro / testdata");
+		qputenv("DMGUI_STOP_FILE", "1");
+		QVERIFY(local_backend::stop_file_mode());
+		const QString dir = fresh_dir("stop_file");
+		QDir().mkpath(dir + "/out");
+		for (const QString &f : QDir(data_dir() + "/conv_after/fifo_cpu").entryList(QDir::Files))
+			QFile::copy(data_dir() + "/conv_after/fifo_cpu/" + f, dir + "/out/" + f);
+		const QMap<QString, QByteArray> before = folder_md5(dir + "/out");
+		const QString file = make_config("fifo_cpu", dir + "/user.txt", { { "path_output", dir + "/out/" } });
+		{
+			run_controller c;
+			QString err;
+			QVERIFY2(c.start_run(diffmicro_exe(), file, dir, true, false, err), qPrintable(err));
+			local_backend *b = qobject_cast<local_backend *>(c.backend());
+			QVERIFY(b);
+			const QString sf = b->stop_file();
+			QVERIFY(!sf.isEmpty());
+			QVERIFY(!QFileInfo::exists(sf));
+			QVERIFY(QFileInfo(sf).dir().exists());
+			QVERIFY(wait_for([&]() { const run_progress::stage_state *s = c.progress().stage("correlation"); return s && s->done >= 10; }, 60000));
+			QElapsedTimer t;
+			t.start();
+			c.stop();
+			QVERIFY(QFileInfo::exists(sf));
+			QVERIFY(wait_for([&]() { return !c.busy(); }, 30000));
+			QCOMPARE(c.status(), run_status::STOPPED);
+			QCOMPARE(c.exit_code(), 3);
+			QCOMPARE(c.progress().done_status(), QString("stopped"));
+			QCOMPARE(folder_md5(dir + "/out"), before);
+			QVERIFY(!QFileInfo(sf).dir().exists());   // folder removed after the run
+			qInfo("stop through the stop file: %lld ms from Stop to the end", t.elapsed());
+		}
+		for (int i = 0; i < 3; ++i)
+		{
+			const QString d2 = fresh_dir(QString("stop_file_early_%1").arg(i));
+			QDir().mkpath(d2 + "/out");
+			const QString f2 = make_config("tc_cpu", d2 + "/user.txt", { { "path_output", d2 + "/out/" } });
+			run_controller c;
+			QString err;
+			QVERIFY2(c.start_run(diffmicro_exe(), f2, d2, false, false, err), qPrintable(err));
+			c.stop();
+			QVERIFY(wait_for([&]() { return !c.busy(); }, 60000));
+			QCOMPARE(c.status(), run_status::STOPPED);
+			QCOMPARE(c.exit_code(), 3);
+			QCOMPARE(QDir(d2 + "/out").entryList(QDir::Files).size(), 0);
+		}
+		qunsetenv("DMGUI_STOP_FILE");
+		QVERIFY(!local_backend::stop_file_mode());
+	}
+
 	void stop_timeout_kills()
 	{
 		// a program that ignores SIGTERM: killed after the stop timeout, status "killed"
