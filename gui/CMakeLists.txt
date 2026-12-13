@@ -103,4 +103,40 @@ if(DMGUI_BUILD_TESTS)
       TIMEOUT 900)
   endforeach()
 
+  # remote runs (Phase 2.5): a fake ssh (tests/fake_ssh.sh) runs the "remote" commands on this computer through sh -c;
+  # remote_real_ssh uses the real ssh client only with DMGUI_TEST_SSH_HOST set (skipped otherwise)
+  if(UNIX)
+    add_executable(test_remote tests/test_remote.cpp)
+    set_target_properties(test_remote PROPERTIES AUTOMOC ON CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
+    target_link_libraries(test_remote PRIVATE diffmicro_gui_lib Qt6::Test)
+    file(COPY ${CMAKE_CURRENT_SOURCE_DIR}/tests/fake_ssh.sh DESTINATION ${CMAKE_CURRENT_BINARY_DIR}/test_tools
+      FILE_PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
+    target_compile_definitions(test_remote PRIVATE
+      DMGUI_TEST_WORK="${CMAKE_CURRENT_BINARY_DIR}/test_work"
+      DMGUI_TEST_DATA="${DIFFMICRO_TESTDATA_DIR}"
+      DMGUI_TEST_DIFFMICRO="${DMGUI_TEST_DIFFMICRO}"
+      DMGUI_TEST_FAKE_SSH="${CMAKE_CURRENT_BINARY_DIR}/test_tools/fake_ssh.sh")
+    set(DMGUI_REMOTE_TEST_GROUPS
+      "quoting:quoting"
+      "commands:command_lines,dmf_remote_validation,profiles_and_records"
+      "connection:connection_and_failures"
+      "check:remote_form_and_check,remote_frames"
+      "end_to_end:remote_tc_cpu,remote_fifo_cpu,remote_gpu_paths"
+      "stop:remote_stop,remote_kill_after_timeout"
+      "reattach:remote_reattach,remote_reconnect"
+      "screenshots:remote_screenshots"
+      "real_ssh:remote_real_ssh")
+    foreach(group ${DMGUI_REMOTE_TEST_GROUPS})
+      string(REPLACE ":" ";" parts "${group}")
+      list(GET parts 0 name)
+      list(GET parts 1 funcs)
+      string(REPLACE "," ";" funcs "${funcs}")
+      add_test(NAME gui_remote_${name} COMMAND test_remote ${funcs})
+      set(w ${CMAKE_CURRENT_BINARY_DIR}/test_work)
+      set_tests_properties(gui_remote_${name} PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;XDG_CONFIG_HOME=${w}/config_remote_${name};XDG_CACHE_HOME=${w}/cache_remote_${name};XDG_DATA_HOME=${w}/data_remote_${name}"
+        ENVIRONMENT_MODIFICATION "DISPLAY=unset:;WAYLAND_DISPLAY=unset:"
+        TIMEOUT 1200)
+    endforeach()
+  endif()
 endif()
