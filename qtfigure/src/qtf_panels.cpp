@@ -435,7 +435,25 @@ void roi_panel::sync_from_figure()
 		default: break;
 		}
 		QTreeWidgetItem *it = add(r.id, roi_type_name(r.type), value);
-		if (r.has_area() && m_fig->n_channels() > 0)
+		if (r.has_area() && m_fig->plot_figure())
+		{
+			// plots: one row per curve / bar plot with the data points inside the region
+			for (const curve_region_stats &c : m_fig->roi_curve_statistics(r.id))
+			{
+				QTreeWidgetItem *ci = new QTreeWidgetItem(it);
+				ci->setText(1, QString::fromStdString(c.label));
+				if (c.n > 0) ci->setText(2, QString("x %1 .. %2").arg(c.x_min, 0, 'g', 6).arg(c.x_max, 0, 'g', 6));
+				ci->setText(3, QString::number((qulonglong)(c.n)));
+				if (c.n > 0)
+				{
+					ci->setText(4, QString::number(c.mean_y, 'g', 8));
+					ci->setText(5, QString::number(c.stddev_y, 'g', 6));
+				}
+				ci->setData(0, Qt::UserRole, r.id);
+			}
+			it->setExpanded(true);
+		}
+		else if (r.has_area() && m_fig->n_channels() > 0)
 		{
 			roi_stats s = m_fig->roi_statistics(r.id);
 			it->setText(3, QString::number((qulonglong)(s.n_pixel)));
@@ -449,10 +467,22 @@ void roi_panel::sync_from_figure()
 	for (auto &b : m_fig->barplots()) add(m_fig->overlay_id(b.get()), "bars", QString::fromStdString(b->label));
 	for (auto &t : m_fig->texts()) add(m_fig->overlay_id(t.get()), "text", QString::fromStdString(t->text));
 	if (sel) { sel->setSelected(true); m_tree->scrollToItem(sel); }
-	m_help->setText("drawing mode: drag = circle (or the tool of the toolbar), Ctrl+drag = rectangle, "
-		"Shift+click = iso-value contour, Ctrl+Shift+click = manual point (Enter commits, Backspace removes); "
-		"click on a region selects it (again: the next one underneath), click elsewhere deselects; "
-		"drag a handle to edit; right click on a region: menu; Del deletes the selected region; right drag pans, wheel zooms.");
+	const bool plot = m_fig->plot_figure();
+	m_tree->setRootIsDecorated(plot);
+	m_tree->headerItem()->setText(3, plot ? "n points" : "n");
+	m_tree->headerItem()->setText(4, plot ? "mean y" : "mean");
+	m_tree->headerItem()->setText(5, plot ? "std dev y" : "std dev");
+	m_tree->headerItem()->setToolTip(3, plot ? "data points of the curve inside the region (boundary included)" : "pixels inside the region");
+	m_help->setText(plot
+		? "drawing mode: drag = rectangle (or freehand with the toolbar), Ctrl+Shift+click = manual point (Enter commits, "
+		  "Backspace removes); click on a region selects it (again: the next one underneath), click elsewhere deselects; "
+		  "drag a handle to edit; right click on a region: menu; Del deletes the selected region. Each region lists, per curve, "
+		  "the data points inside, mean and std dev of y and the x range. Plot mode: click pins a value, Ctrl+drag zooms; "
+		  "right drag pans, wheel zooms."
+		: "drawing mode: drag = circle (or the tool of the toolbar), Ctrl+drag = rectangle, "
+		  "Shift+click = iso-value contour, Ctrl+Shift+click = manual point (Enter commits, Backspace removes); "
+		  "click on a region selects it (again: the next one underneath), click elsewhere deselects; "
+		  "drag a handle to edit; right click on a region: menu; Del deletes the selected region; right drag pans, wheel zooms.");
 	roi *r = m_fig->find_roi(m_fig->selected_roi());
 	m_fit->setEnabled(r && r->point_set());
 	m_updating = false;

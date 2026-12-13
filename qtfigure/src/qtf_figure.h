@@ -93,6 +93,18 @@ enum roi_tool
 	TOOL_POINTS = 4     //!<click: manual point (Backspace removes the last, Enter commits)
 };
 
+/*!Statistics of one curve (scatter) or bar plot inside a region drawn on a plot figure (figure::roi_curve_statistics):
+the data points (x, y finite) whose position is inside the region (same rules as pixels: boundary included; on log
+axes the polygon test is made in log coordinates, as the polygon is drawn), the mean and standard deviation of their y
+values (population, as roi_stats) and the range of their x values.*/
+struct curve_region_stats
+{
+	std::string label;        //!<label of the curve, or "curve N" / "bars N"
+	std::uint64_t n = 0;      //!<data points inside
+	double mean_y = 0.0, stddev_y = 0.0;
+	double x_min = 0.0, x_max = 0.0;
+};
+
 /*!Input of an analysis plug-in (successor of analysis_opencv): the image (one channel) and the region of interest.*/
 struct analysis_input
 {
@@ -264,6 +276,14 @@ public:
 	/*!The right-click menu of a region (also the one of the ROI list): "fit circle" for point sets, the actions of
 	register_roi_action, "delete". For curves / bars / texts of the list: "delete" only. Blocks until closed.*/
 	void exec_roi_menu(int id, const QPoint &global_pos);
+	/*!Per curve / bar plot statistics of the data points inside a region with an area (circle, rectangle,
+	freehand contour); used on plot figures (figures without an image), shown in the ROI list.*/
+	std::vector<curve_region_stats> roi_curve_statistics(int id) const;
+	/*!A figure without a bound image (curves / bars only): no circle and no iso-value tool, no Contrast and Analysis
+	tabs; regions give curve statistics (roi_curve_statistics).*/
+	bool plot_figure() const { return 0 == m_dimc; }
+	/*!true if the tool is offered on this figure (circle and iso-value tools: image figures only)*/
+	bool tool_available(int tool) const;
 	/*!Shows / hides all the drawn items (ID_BUTTON_OVERLAY "drawings")*/
 	void set_overlays_visible(bool on);
 	bool overlays_visible() const { return m_overlays_visible; }
@@ -372,6 +392,8 @@ private:
 	bool find_handle(const QPointF &pix, int &roi_id, int &k) const;
 	void click_select(const QPointF &pix);
 	void right_click(const QPointF &pix, const QPoint &global_pos);
+	void update_figure_kind();
+	int effective_tool() const;
 	bool handle_key(int key);
 	void replot_queued();
 	void replot_now();
@@ -430,6 +452,7 @@ private:
 	QPointF m_press_pix;
 	double m_max_move = 0.0;          // largest distance (pixels) from the press during the drag
 	QPointF m_last_click_pix{ -1e9, -1e9 };  // last selecting click (repeated click: next region underneath)
+	int m_kind = -1;                  // 0 plot figure, 1 image figure (update_figure_kind)
 	double m_press_data[2] = { 0, 0 };
 	double m_press_range_x[2] = { 0, 0 }, m_press_range_y[2] = { 0, 0 };
 	int m_edit_roi = -1;

@@ -86,6 +86,16 @@ F1 numbered snapshot, F2 pause / resume, Backspace / Enter remove the last / com
 deletes a region), Del deletes the selected region, Esc ends `waitkeyboard`. The status line shows
 x, y, the pixel [i, j] and the values of all channels under the cursor.
 
+Plot figures (no bound image: curves and bar plots only, e.g. the azimuthal-average plots of diffmicro-gui) have the
+same side panel with the ROIs tab only (no Contrast tab, no Analysis tab: the analysis plug-ins work on images) and
+no circle and no iso-value tool: a drag draws a rectangle (or a freehand contour, or points with the points tool);
+Ctrl+drag zoom in plot mode, pinned points and manual points work as on images. Each region with an area lists, per
+curve / bar plot, the data points inside (boundary included; on log axes the freehand test is made in log
+coordinates, as drawn), the mean and standard deviation of their y values (population) and their x range
+(`figure::roi_curve_statistics`); the panel opens on the ROIs tab when a region is drawn with the mouse. Regions added
+by a program (`add_circle` on a plot, old code) are kept, listed, selectable and deletable. Binding an image makes the
+figure an image figure again (all tools and tabs).
+
 ## Mapping from display_opencv
 
 | OpenCV library (display_opencv) | qtfigure |
@@ -176,7 +186,7 @@ and `diffmicro_display_opencv.cpp`; every row of the parity table of the GUI pla
 | Value under the cursor, all channels (mouse_opencv::draw) | done | status line (was drawn next to the cursor) |
 | `handle_on_matrix_callback` (user function on mouse position), paused by F2 | done | `set_cursor_callback` |
 | Active figure = figure under the mouse | done | on mouse enter / click |
-| Circle ROI by drag, radius line and value (circle_opencv) | done | editable: drag centre / rim handle |
+| Circle ROI by drag, radius line and value (circle_opencv) | done | editable: drag centre / rim handle; image figures only (not offered on plot figures) |
 | Circle statistics: n, mean, std dev, integral (circle_opencv::average, drawtext) | done | bit-identical to `average()` (test); std dev 0 instead of NaN for a constant region |
 | Rectangle ROI by Ctrl+drag, diagonal and sizes (rectangle_opencv) | done | + statistics (the OpenCV rectangle had none) |
 | Freehand contour ROI | done (new) | toolbar "freehand"; statistics |
@@ -185,7 +195,7 @@ and `diffmicro_display_opencv.cpp`; every row of the parity table of the GUI pla
 | Zoom to rectangle in plot mode (Ctrl+drag, mouse_opencv::on_release) | done | |
 | Click to pin a point (plan) | done (new) | plot mode; curves: nearest data point |
 | Overlay selection colours (overlay_opencv::select) | done | selected region magenta with handles; selected by a click inside / on the outline |
-| History window: list, value per overlay, click deletes (window_history_opencv) | done | ROI list panel with statistics; delete by button / Del / right-click menu (a plain click no longer deletes); list and figure selection kept in sync; a click on a region in the figure selects it (repeated click: the next one underneath), a right click on it opens the list menu |
+| History window: list, value per overlay, click deletes (window_history_opencv) | done | ROI list panel with statistics; delete by button / Del / right-click menu (a plain click no longer deletes); list and figure selection kept in sync; a click on a region in the figure selects it (repeated click: the next one underneath), a right click on it opens the list menu; plot figures list curve statistics per region |
 | Right click on a contour: circle fit (history_right_click_on_contour_fit_a_circle, circonference_fit) | done | "fit circle" button and menu (ROI list, or right click on the region in the figure), on contours, points and freehand; algorithm ported |
 | Replaceable right-click function (`history_right_click_on_contour`) | done | `register_roi_action` |
 | Keys + / - (window size x 1.1 / 0.9) (keyboard_opencv) | partial | zoom the view x 1.25 (the window is resized by the window manager) |

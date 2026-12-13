@@ -245,9 +245,12 @@ QWidget *curves_tab(demo_data &d)
 	g.set_mouse_mode(MOUSE_PLOT);
 	g.refresh();
 	g.pin_point(1.6, 1.0);
+	// a region on a plot: listed with the points of the curve inside (mean, std dev of y, x range)
+	g.add_rectangle(2.5, -0.6, 5.5, 0.4);
+	g.show_side_panel(true);
 	g.refresh();
 	return labelled(tab, "Curves (scatter): log / linear axes, legend, the five marker styles, error bars, relative and absolute "
-		"texts. Right: plot mode, a click pins the nearest data point.");
+		"texts. Right: plot mode, a click pins the nearest data point; a rectangle region with its curve statistics in the ROIs tab.");
 }
 
 QWidget *bars_tab(demo_data &d)
@@ -516,6 +519,9 @@ QWidget *help_tab()
 		"Mouse (plot mode, toolbar 'plot mode')\n"
 		"  click                pin a read-out point (on curves: nearest data point)\n"
 		"  drag                 pan;   Ctrl + drag  zoom to a rectangle\n"
+		"Plot figures (curves / bars, no image): no circle and no iso tool; drag = rectangle (or freehand, points).\n"
+		"  The ROIs tab (toolbar 'panel', opened when a region is drawn) lists for each region and curve the data\n"
+		"  points inside, mean and std dev of y and the x range. No Contrast / Analysis tab.\n"
 		"Keys (click in the figure first)\n"
 		"  + / -   zoom        F1  numbered snapshot (snapshot_folder, PNG by default)\n"
 		"  F2      pause / resume live updates (and the frame player)\n"

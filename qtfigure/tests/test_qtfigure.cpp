@@ -198,6 +198,15 @@ QStringList with_popup(const QString &choose, const std::function<void()> &fn)
 	return texts;
 }
 
+/*!the toolbar action of a figure with this text*/
+QAction *tool_action(figure &f, const QString &text)
+{
+	for (QToolBar *tb : f.findChildren<QToolBar *>())
+		for (QAction *a : tb->actions())
+			if (a->text() == text) return a;
+	return nullptr;
+}
+
 /*!id of the region selected in the ROI list (-1: none)*/
 int list_selection(figure &f) { return f.rois_panel()->selected_id(); }
 
@@ -1223,6 +1232,116 @@ private slots:
 		t = with_popup("", [&]() { drag(f, 10, 40, 0, 40, Qt::RightButton); });
 		QVERIFY(t.isEmpty());
 		QVERIFY(std::fabs(f.plot_widget()->xAxis->range().center() - before - 10) < 0.3);
+	}
+
+	void plot_figure_regions()
+	{
+		// a figure with curves only: no circle / iso tools, panel with the ROI list only, curve statistics
+		scatter *s = new scatter;
+		s->label = "decay";
+		std::vector<double> x, y;
+		for (int k = 0; k < 50; ++k) { x.push_back(k); y.push_back(100.0 * std::exp(-k / 10.0)); }
+		s->set_data(x, y);
+		figure &f = plot(-1, s);
+		barplot *b = new barplot;
+		b->set_data({ 2, 4, 6 }, { 30, 40, 50 });
+		f.plot(b);
+		f.resize(1000, 700);
+		f.show();
+		QVERIFY(QTest::qWaitForWindowExposed(&f));
+		f.refresh();
+		QVERIFY(f.plot_figure());
+		QVERIFY(!tool_action(f, "circle")->isVisible());
+		QVERIFY(!tool_action(f, "iso")->isVisible());
+		QVERIFY(tool_action(f, "rect")->isVisible() && tool_action(f, "rect")->isChecked());
+		QVERIFY(tool_action(f, "freehand")->isVisible() && tool_action(f, "points")->isVisible());
+		QTabWidget *side = f.side_panel();
+		QVERIFY(!side->isTabVisible(side->indexOf((QWidget *)(f.contrast()))));
+		QVERIFY(!side->isTabVisible(side->indexOf((QWidget *)(f.analysis()))));
+		QVERIFY(side->isTabVisible(side->indexOf((QWidget *)(f.rois_panel()))));
+		QVERIFY(!f.side_panel_shown());
+		// a plain drag draws a rectangle (not a circle); the list opens with the statistics of each curve
+		drag(f, 9.5, 20, 20.5, 45);
+		QCOMPARE((int)(f.rois().size()), 1);
+		const roi rr = f.rois().back();
+		QCOMPARE(rr.type, (int)(ROI_RECTANGLE));
+		QVERIFY(f.side_panel_shown());
+		QCOMPARE(side->currentWidget(), (QWidget *)(f.rois_panel()));
+		double x0 = std::min(rr.pts[0].x, rr.pts[1].x), x1 = std::max(rr.pts[0].x, rr.pts[1].x);
+		double y0 = std::min(rr.pts[0].y, rr.pts[1].y), y1 = std::max(rr.pts[0].y, rr.pts[1].y);
+		std::vector<double> in;
+		for (size_t k = 0; k < x.size(); ++k) if (x[k] >= x0 && x[k] <= x1 && y[k] >= y0 && y[k] <= y1) in.push_back(y[k]);
+		QVERIFY(in.size() >= 5);
+		double m = 0, q = 0;
+		for (double v : in) m += v;
+		m /= in.size();
+		for (double v : in) q += (v - m) * (v - m);
+		const double sd = std::sqrt(q / in.size());
+		std::vector<curve_region_stats> st = f.roi_curve_statistics(rr.id);
+		QCOMPARE((int)(st.size()), 2);
+		QCOMPARE(st[0].label, std::string("decay"));
+		QCOMPARE((int)(st[0].n), (int)(in.size()));
+		QVERIFY(close_rel(st[0].mean_y, m, 1e-12) && close_rel(st[0].stddev_y, sd, 1e-9));
+		QCOMPARE(st[1].label, std::string("bars 1"));
+		QCOMPARE((int)(st[1].n), 0);
+		QTreeWidgetItem *it = f.rois_panel()->tree()->topLevelItem(0);
+		QCOMPARE(it->text(1), QString("rectangle"));
+		QCOMPARE(it->childCount(), 2);
+		QCOMPARE(it->child(0)->text(1), QString("decay"));
+		QCOMPARE(it->child(0)->text(3), QString::number((qulonglong)(in.size())));
+		QCOMPARE(it->child(0)->text(4), QString::number(m, 'g', 8));
+		QVERIFY(it->child(0)->text(2).startsWith("x "));
+		// delete with the button
+		click(f, 15, 30);
+		QCOMPARE(f.selected_roi(), rr.id);
+		for (QPushButton *pb : f.rois_panel()->findChildren<QPushButton *>()) if (pb->text() == "delete") pb->click();
+		QVERIFY(f.rois().empty());
+		// with Del
+		drag(f, 9.5, 20, 20.5, 45);
+		click(f, 15, 30);
+		key(f, Qt::Key_Delete);
+		QVERIFY(f.rois().empty());
+		// with the right-click menu
+		drag(f, 9.5, 20, 20.5, 45);
+		QStringList t = with_popup("delete", [&]() { click(f, 15, 30, Qt::RightButton); });
+		QCOMPARE(t, QStringList({ "delete" }));
+		QVERIFY(f.rois().empty());
+		// Shift+click (iso) does nothing on plots; freehand contour with statistics
+		click(f, 15, 30, Qt::LeftButton, Qt::ShiftModifier);
+		QVERIFY(f.rois().empty());
+		f.set_roi_tool(TOOL_POLYGON);
+		mouse(f, QEvent::MouseButtonPress, 0.5, 95, Qt::LeftButton, Qt::LeftButton);
+		mouse(f, QEvent::MouseMove, 8.5, 95, Qt::NoButton, Qt::LeftButton);
+		mouse(f, QEvent::MouseMove, 8.5, 35, Qt::NoButton, Qt::LeftButton);
+		mouse(f, QEvent::MouseButtonRelease, 0.5, 35, Qt::LeftButton, Qt::NoButton);
+		QCOMPARE(f.rois().back().type, (int)(ROI_POLYGON));
+		st = f.roi_curve_statistics(f.rois().back().id);
+		QCOMPARE((int)(st[0].n), 8);     // x = 1 .. 8, y 90.5 .. 44.9
+		QCOMPARE(st[0].x_min, 1.0);
+		QCOMPARE(st[0].x_max, 8.0);
+		QCOMPARE((int)(st[1].n), 2);     // bars at x 4, 6 (y 40, 50); x 2 (y 30) is below
+		QCOMPARE(st[1].mean_y, 45.0);
+		// a circle added through the API (old code) is kept, listed and deletable
+		f.set_roi_tool(TOOL_CIRCLE);     // not offered on plots: drags still draw rectangles
+		const int c = f.add_circle(30, 5, 3);
+		QVERIFY(f.roi_curve_statistics(c)[0].n >= 1);
+		drag(f, 35, 20, 45, 40);
+		QCOMPARE(f.rois().back().type, (int)(ROI_RECTANGLE));
+		click(f, 31, 6);
+		QCOMPARE(f.selected_roi(), c);
+		key(f, Qt::Key_Delete);
+		QVERIFY(!f.find_roi(c));
+		// Ctrl+drag zoom in plot mode is unchanged
+		f.set_mouse_mode(MOUSE_PLOT);
+		drag(f, 10, 20, 30, 60, Qt::LeftButton, Qt::ControlModifier);
+		QCPRange xr = f.plot_widget()->xAxis->range();
+		QVERIFY(std::fabs(xr.lower - 10) < 0.3 && std::fabs(xr.upper - 30) < 0.3);
+		// binding an image makes it an image figure again (all tools, all tabs)
+		std::vector<double> img = test_image();
+		f.bind(DIMX, DIMY, img.data());
+		QVERIFY(!f.plot_figure());
+		QVERIFY(tool_action(f, "circle")->isVisible() && tool_action(f, "circle")->isChecked());
+		QVERIFY(side->isTabVisible(side->indexOf((QWidget *)(f.contrast()))));
 	}
 
 	// ---------------------------------------------------------------------------------------- plots

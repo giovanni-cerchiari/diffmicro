@@ -253,9 +253,14 @@ void figure::build_ui()
 	m_act_panel->setCheckable(true);
 	m_act_panel->setToolTip("contrast / regions / analysis panel");
 	connect(m_act_panel, &QAction::toggled, this, [this](bool on) { m_side->setVisible(on); });
+	// first in the toolbar: never in the overflow menu of a narrow figure (the ROI list is there)
+	m_toolbar->removeAction(m_act_panel);
+	m_toolbar->insertAction(m_act_mode, m_act_panel);
+	m_toolbar->insertSeparator(m_act_mode);
 
 	set_y_up(false);
 	m_y_up_set = false;
+	update_figure_kind();
 	resize(900, 650);
 }
 
@@ -287,6 +292,7 @@ void figure::bind(unsigned int dimx, unsigned int dimy, const double *img, unsig
 	}
 	m_image[channel] = img;
 	if (channel == m_dimc) m_dimc = channel + 1;
+	update_figure_kind();
 	// a top-level image figure opens its side panel once (the user may close it; later binds leave it closed)
 	if (!m_panel_auto_opened && nullptr == parentWidget())
 	{
@@ -300,6 +306,7 @@ void figure::unbind()
 	m_dimx = m_dimy = m_dimc = 0;
 	for (auto &p : m_image) p = nullptr;
 	m_view_initialised = false;
+	update_figure_kind();
 }
 
 void figure::intensity_scale(bool auto_scale, double mn, double mx)
@@ -1756,7 +1763,38 @@ void figure::set_roi_tool(int tool)
 {
 	if (tool < TOOL_CIRCLE || tool > TOOL_POINTS) return;
 	m_tool = tool;
-	for (QAction *a : m_tool_group->actions()) if (a->data().toInt() == tool && !a->isChecked()) a->setChecked(true);
+	const int t = effective_tool();
+	for (QAction *a : m_tool_group->actions()) if (a->data().toInt() == t && !a->isChecked()) a->setChecked(true);
+}
+
+bool figure::tool_available(int tool) const
+{
+	if (tool < TOOL_CIRCLE || tool > TOOL_POINTS) return false;
+	// plots: no circle (the user's request: circles on curves make no sense) and no iso-value contour (needs an image)
+	return !plot_figure() || (TOOL_CIRCLE != tool && TOOL_CONTOUR != tool);
+}
+
+int figure::effective_tool() const
+{
+	return tool_available(m_tool) ? m_tool : TOOL_RECTANGLE;
+}
+
+void figure::update_figure_kind()
+{
+	const int kind = plot_figure() ? 0 : 1;
+	if (kind == m_kind) return;
+	m_kind = kind;
+	const bool image = (1 == kind);
+	for (QAction *a : m_tool_group->actions()) a->setVisible(tool_available(a->data().toInt()));
+	set_roi_tool(m_tool);   // checks the effective tool (rectangle on plots if circle / iso was chosen)
+	m_side->setTabVisible(m_side->indexOf(m_contrast), image);
+	m_side->setTabVisible(m_side->indexOf(m_analysis), image);
+	if (!image) m_side->setCurrentWidget(m_roi_panel);
+	m_act_panel->setToolTip(image ? "contrast / regions / analysis panel" : "regions panel (rectangles, freehand contours, points: "
+		"list, curve statistics, delete)");
+	m_act_mode->setToolTip(image ? "drawing mode (unchecked): left drag draws regions, click selects; plot mode: click pins a value, drag pans, Ctrl+drag zooms"
+		: "drawing mode (unchecked): left drag draws a rectangle (or freehand contour), click selects; plot mode: click pins a value, drag pans, Ctrl+drag zooms");
+	m_roi_panel->sync_from_figure();
 }
 
 void figure::replot_queued()
@@ -1906,6 +1944,74 @@ void figure::exec_roi_menu(int id, const QPoint &global_pos)
 			if (chosen == user[k]) { auto fn = m_roi_actions[k].second; fn(*this, id); }
 }
 
+std::vector<curve_region_stats> figure::roi_curve_statistics(int id) const
+{
+	std::vector<curve_region_stats> out;
+	const roi *r = nullptr;
+	for (auto &x : m_rois) if (x.id == id) r = &x;
+	if (!r || !r->has_area()) return out;
+	// polygon test in the coordinates of the drawing (log10 on log axes: the edges are straight on the screen)
+	auto ax = [this](double v) { return m_log[0] ? std::log10(v) : v; };
+	auto ay = [this](double v) { return m_log[1] ? std::log10(v) : v; };
+	std::vector<point> poly;
+	if (ROI_POLYGON == r->type)
+		for (const point &p : r->pts) poly.push_back({ ax(p.x), ay(p.y) });
+	auto inside = [&](double x, double y) {
+		switch (r->type)
+		{
+		case ROI_CIRCLE:
+		{
+			const double dx = x - r->pts[0].x, dy = y - r->pts[0].y, rad = r->radius();
+			return dx * dx + dy * dy <= rad * rad;
+		}
+		case ROI_RECTANGLE:
+			return x >= std::min(r->pts[0].x, r->pts[1].x) && x <= std::max(r->pts[0].x, r->pts[1].x) &&
+				y >= std::min(r->pts[0].y, r->pts[1].y) && y <= std::max(r->pts[0].y, r->pts[1].y);
+		case ROI_POLYGON:
+			if ((m_log[0] && x <= 0) || (m_log[1] && y <= 0)) return false;
+			return point_in_polygon(ax(x), ay(y), poly);
+		default: return false;
+		}
+	};
+	auto one = [&](const std::string &label, const double *px, const double *py, size_t n) {
+		curve_region_stats c;
+		c.label = label;
+		stats_accumulator acc;
+		for (size_t i = 0; i < n; ++i)
+		{
+			if (!std::isfinite(px[i]) || !std::isfinite(py[i]) || !inside(px[i], py[i])) continue;
+			if (0 == acc.n) c.x_min = c.x_max = px[i];
+			c.x_min = std::min(c.x_min, px[i]);
+			c.x_max = std::max(c.x_max, px[i]);
+			acc.add(py[i]);
+		}
+		const roi_stats st = acc.result();
+		c.n = st.n_pixel;
+		c.mean_y = st.mean;
+		c.stddev_y = st.stddev;
+		out.push_back(c);
+	};
+	int k = 0;
+	for (auto &sp : m_scatters)
+	{
+		++k;
+		const scatter *sc = sp.get();
+		const std::string label = sc->label.empty() ? "curve " + std::to_string(k) : sc->label;
+		if (sc->x) one(label, sc->x, sc->y, sc->dimpoint);
+		else one(label, sc->xdata.data(), sc->ydata.data(), std::min(sc->xdata.size(), sc->ydata.size()));
+	}
+	k = 0;
+	for (auto &bp : m_barplots)
+	{
+		++k;
+		const barplot *b = bp.get();
+		const std::string label = b->label.empty() ? "bars " + std::to_string(k) : b->label;
+		if (b->x) one(label, b->x, b->y, b->dimpoint);
+		else one(label, b->xdata.data(), b->ydata.data(), std::min(b->xdata.size(), b->ydata.size()));
+	}
+	return out;
+}
+
 bool figure::handle_mouse_press(QMouseEvent *ev)
 {
 	m_plot->setFocus();
@@ -1943,7 +2049,7 @@ bool figure::handle_mouse_press(QMouseEvent *ev)
 	}
 	// drawing mode
 	if (ctrl && shift) { add_pending_point(x, y); m_drag = DRAG_NONE; return true; }
-	if (shift) { add_contour_at(x, y); m_drag = DRAG_NONE; return true; }
+	if (shift) { if (!plot_figure()) add_contour_at(x, y); m_drag = DRAG_NONE; return true; }
 	if (!ctrl)
 	{
 		int id, k;
@@ -1957,7 +2063,7 @@ bool figure::handle_mouse_press(QMouseEvent *ev)
 		}
 	}
 	// the drag tools start a region; released without moving, the press was a click that selects (release)
-	int tool = ctrl ? TOOL_RECTANGLE : m_tool;
+	int tool = ctrl ? TOOL_RECTANGLE : effective_tool();
 	switch (tool)
 	{
 	case TOOL_CIRCLE: m_drag = DRAG_NEW_CIRCLE; m_drawing = { { x, y }, { x, y } }; break;
@@ -2053,6 +2159,12 @@ bool figure::handle_mouse_release(QMouseEvent *ev)
 	drawn.swap(m_drawing);
 	const double moved = std::hypot(pix.x() - m_press_pix.x(), pix.y() - m_press_pix.y());
 	const bool click = std::max(moved, m_max_move) < CLICK_TOLERANCE;
+	// a region drawn on a plot figure: show the list (statistics, delete), which is hidden by default there
+	auto reveal_list = [this]() {
+		if (!plot_figure()) return;
+		if (!m_act_panel->isChecked()) m_act_panel->setChecked(true);
+		m_side->setCurrentWidget(m_roi_panel);
+	};
 	switch (d)
 	{
 	case DRAG_PLOT_CLICK:
@@ -2072,13 +2184,13 @@ bool figure::handle_mouse_release(QMouseEvent *ev)
 		else click_select(pix);
 		return true;
 	case DRAG_NEW_RECT:
-		if (!click) add_rectangle(drawn[0].x, drawn[0].y, x, y);
+		if (!click) { add_rectangle(drawn[0].x, drawn[0].y, x, y); reveal_list(); }
 		else click_select(pix);
 		return true;
 	case DRAG_NEW_POLYGON:
 		drawn.push_back({ x, y });
 		if (click) click_select(pix);
-		else if (drawn.size() >= 3) add_polygon(drawn);
+		else if (drawn.size() >= 3) { add_polygon(drawn); reveal_list(); }
 		else { rebuild_overlay_items(); replot_queued(); }
 		return true;
 	case DRAG_ZOOM_RECT:
