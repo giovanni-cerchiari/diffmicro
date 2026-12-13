@@ -31,8 +31,13 @@ tools (v120) for x64 hardware (https://visualstudio.microsoft.com/vs/older-downl
 The old Visual Studio installer project (`Setup/Setup.vdproj`, 2021) was removed: it packaged DLLs from the folders of
 one developer's computer (OpenCV 3.0, ICU, MATLAB runtime) and could not be built elsewhere; a new Windows package
 (windeployqt) is planned.
-CMake (below) is now the primary build. The Visual Studio project `diffmicro/diffmicro.vcxproj` lists the new source files
-(`diffmicro/format/`, the configuration window and display files) but has not been rebuilt since the split.
+CMake (below) is the build of diffmicro. The Visual Studio solution `diffmicro.sln` / `diffmicro/diffmicro.vcxproj` is
+**deprecated**: it builds the command-line program only (not `diffmicro-gui`, `qtfigure` or the tests), still refers to the
+toolsets v120/v141, the CUDA 10.2 build customization and the MATLAB paths of the original computer, and has not been built
+since the CMake split; its source list is kept in step with `CMakeLists.txt`. With Visual Studio 2019 or 2022 open the
+repository folder instead (File > Open > Folder: Visual Studio uses `CMakeLists.txt` directly), or generate a solution
+with `cmake -S . -B build -G "Visual Studio 17 2022" -DCMAKE_PREFIX_PATH=<CUDA, FFTW, OpenCV, Qt 6 prefixes>` (untested on
+Windows).
 
 **Build with CMake (Linux; Windows untested)**
 Requirements: a CUDA toolkit (10.2 or newer, tested target up to CUDA 13), FFTW3, OpenCV (3 or 4) and CMake >= 3.18.

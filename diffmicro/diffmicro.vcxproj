@@ -1,4 +1,11 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
+<!--
+  DEPRECATED (2026-12): CMakeLists.txt in the repository root is the build of diffmicro (command-line program, Qt
+  interface diffmicro-gui, qtfigure, tests). Visual Studio 2019/2022 opens it directly (File > Open > Folder, or
+  cmake -G "Visual Studio 17 2022"). This project builds the command-line program only; its source list is kept in
+  step with CMakeLists.txt, but it still uses the toolsets v120/v141, the CUDA 10.2 build customization and the
+  MATLAB (Polyspace R2019b) paths of the original computer, and it has not been built since the CMake split.
+-->
 <Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup Label="ProjectConfigurations">
     <ProjectConfiguration Include="Debug|Win32">
@@ -182,6 +189,7 @@
     <ClCompile Include="diffmicro_display_opencv.cpp" />
     <ClCompile Include="format\dmf_config.cpp" />
     <ClCompile Include="format\dmf_outputs.cpp" />
+    <ClCompile Include="cuda_check.cpp" />
     <ClCompile Include="diffmicro_display.cpp" />
     <ClCompile Include="diffmicro_io.cpp" />
     <ClCompile Include="diffmicro_io_allsetted.cpp" />
@@ -236,6 +244,7 @@
     <ClInclude Include="cpp-routine\spherical_hyperbolical_projection.h" />
     <ClInclude Include="cpp-routine\stopwatch.h" />
     <ClInclude Include="cpp-routine\tensor.h" />
+    <ClInclude Include="cuda_check.h" />
     <ClInclude Include="diffmicro_display.h" />
     <ClInclude Include="diffmicro_config_window.h" />
     <ClInclude Include="diffmicro_display_opencv.h" />

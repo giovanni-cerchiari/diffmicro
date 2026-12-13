@@ -129,6 +129,9 @@
     <ClCompile Include="diffmicro_io_load.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="cuda_check.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="diffmicro_log.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -276,6 +279,9 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="diffmicro_progress.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="cuda_check.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="diffmicro_ui.h">
