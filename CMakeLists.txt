@@ -256,6 +256,16 @@ if(DIFFMICRO_BUILD_TESTS)
       COMMAND ${CMAKE_COMMAND} -DBIN=$<TARGET_FILE:diffmicro> -DCFG=${DIFFMICRO_TESTDATA_DIR}/cfg_tc_cpu.txt
               -DOUT=${CMAKE_CURRENT_BINARY_DIR}/test_work/cli_check_invalid -DINVALID=1
               -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli_run.cmake)
+    # the library API (diffmicro_engine.h) without the program: repeated runs in one process, live views, stop, one run
+    # at a time, invalid configuration (tests/engine/test_engine.cpp; GPU cases skipped without a CUDA device)
+    add_executable(test_engine tests/engine/test_engine.cpp)
+    target_link_libraries(test_engine PRIVATE diffmicro_core diffmicro_build_flags)
+    foreach(group repeat live stop busy invalid)
+      add_test(NAME engine_${group}
+        COMMAND test_engine ${CMAKE_CURRENT_BINARY_DIR}/test_work/engine_${group} ${DIFFMICRO_TESTDATA_DIR} ${group})
+      set_tests_properties(engine_${group} PROPERTIES TIMEOUT 900
+        ENVIRONMENT_MODIFICATION "DISPLAY=unset:;WAYLAND_DISPLAY=unset:;DIFFMICRO_LEGACY_TIMECORR=unset:;DIFFMICRO_TC_GROUP_FREQS=unset:")
+    endforeach()
     # CUDA / cuFFT failures in the FIFO GPU and legacy time-correlation GPU paths, injected with an LD_PRELOAD library
     # (Linux; skipped without a usable GPU)
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
