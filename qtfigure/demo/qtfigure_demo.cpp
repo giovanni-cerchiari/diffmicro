@@ -59,7 +59,7 @@ std::vector<double> synthetic_image(unsigned int nx, unsigned int ny)
 		{
 			double r = std::hypot(i - cx, j - cy);
 			double ring = std::exp(-(r - 90) * (r - 90) / 50.0) + 0.6 * std::exp(-(r - 140) * (r - 140) / 30.0);
-			double spot = 1.5 * std::exp(-((i - 420.0) * (i - 420.0) + (j - 80.0) * (j - 80.0)) / 200.0)
+			double spot = 0.7 * std::exp(-((i - 420.0) * (i - 420.0) + (j - 80.0) * (j - 80.0)) / 200.0)
 				+ 0.8 * std::exp(-((i - 60.0) * (i - 60.0) + (j - 320.0) * (j - 320.0)) / 120.0);
 			v[(size_t)(j) * nx + i] = ring + spot + 0.3 * (double)(i) / nx + noise(rng);
 		}
@@ -133,10 +133,10 @@ QWidget *image_tab(demo_data &d)
 	f.get_axes().ylabel = "y (pixel)";
 	f.refresh();
 	// regions of interest of every kind (they can be dragged, deleted, fitted)
-	f.add_circle(0.45 * nx, 0.5 * ny, 40);
+	f.add_circle(0.45 * nx, 0.5 * ny, 160);   // centred on the rings: see the angular average
 	f.add_rectangle(380, 50, 460, 110);
 	f.add_polygon({ { 40, 280 }, { 110, 290 }, { 95, 360 }, { 30, 350 } });
-	int iso = f.add_contour(0.9);   // iso-value contour (Shift + click)
+	int iso = f.add_contour(1.05);  // iso-value contour (Shift + click): the inner ring
 	f.fit_circle(iso);              // "fit circle" of the ROI list
 	for (int k = 0; k < 5; ++k) f.add_pending_point(300 + 12 * k, 300 + 6 * k * k / 4.0);
 	f.commit_pending_points();      // manual points (Enter)
@@ -615,6 +615,10 @@ int main(int argc, char **argv)
 		d.stop = true;
 		if (d.worker.joinable()) d.worker.join();
 	});
+	// screenshots: 1200 pixels wide, 256 colours (small files)
+	auto small = [](const QPixmap &p) {
+		return p.scaledToWidth(1200, Qt::SmoothTransformation).toImage().convertToFormat(QImage::Format_Indexed8, Qt::ThresholdDither);
+	};
 	if (!shots.isEmpty())
 	{
 		QDir().mkpath(shots);
@@ -626,10 +630,24 @@ int main(int argc, char **argv)
 				for (int k = 0; k < 10; ++k) { QCoreApplication::processEvents(); QThread::msleep(30); }
 				for (figure *f : figure_list()) if (f->isVisible()) f->refresh();
 				QCoreApplication::processEvents();
-				QPixmap p = win.grab();
 				QString file = shots + "/" + tabs->tabText(t) + ".png";
-				p.scaledToWidth(1200, Qt::SmoothTransformation).save(file);
+				small(win.grab()).save(file);
 				std::printf("%s\n", qPrintable(file));
+				figure *im = find_figure(std::string("image"));
+				if ("image" == tabs->tabText(t) && im)
+				{
+					// the other tabs of the side panel: ROI list and analysis
+					const char *names[2] = { "image_rois", "image_analysis" };
+					for (int k = 1; k <= 2; ++k)
+					{
+						im->side_panel()->setCurrentIndex(k);
+						for (int w = 0; w < 5; ++w) { QCoreApplication::processEvents(); QThread::msleep(20); }
+						file = shots + "/" + names[k - 1] + ".png";
+						small(win.grab()).save(file);
+						std::printf("%s\n", qPrintable(file));
+					}
+					im->side_panel()->setCurrentIndex(0);
+				}
 			}
 			app.quit();
 		});

@@ -323,6 +323,8 @@ public:
 	contrast_panel *contrast() const { return m_contrast; }
 	roi_panel *rois_panel() const { return m_roi_panel; }
 	analysis_panel *analysis() const { return m_analysis; }
+	/*!the side panel: tabs "Contrast", "ROIs", "Analysis"*/
+	QTabWidget *side_panel() const { return m_side; }
 	void show_side_panel(bool on);
 	bool side_panel_shown() const;
 	/*!Pixel position in the plot widget of data coordinates (for tests and event simulation).*/
