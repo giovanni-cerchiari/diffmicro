@@ -1,0 +1,348 @@
+===============================================================
+diffmicro  Copyright (C) 2011  Giovanni Cerchiari
+diffmicro  Copyright (C) 2020  Giovanni Cerchiari, Mojtaba Norouzisadeh
+This program comes with ABSOLUTELY NO WARRANTY; for details visit : https://www.gnu.org/licenses/
+This is free software, and you are welcome to redistribute it
+under certain conditions;  visit : https://www.gnu.org/licenses/ for details.
+===============================================================
+first_image : /data/debian/diffmicro/testdata/brownian_128/img_0000.tif
+last_image : /data/debian/diffmicro/testdata/brownian_128/img_0199.tif
+number_of_averages : 200
+delay_max : 200
+path output : /tmp/rec/out_fifo_cpu/
+execution in "FIFO" mode on 
+CPU selected 
+
+Device 0: "NVIDIA RTX 4000 Ada Generation"
+Compute Capability : 8.9
+gpu device correctly initialized
+---------------------------------------------
+number of images : 200
+image size : 128 x 128
+number of storable FFTs : 200
+
+calculating power spectra ...
+@progress stage=correlation done=0 total=199
+@progress stage=azimuthal done=0 total=199
+@progress stage=correlation done=14 total=199
+@progress stage=correlation done=22 total=199
+@progress stage=correlation done=28 total=199
+@progress stage=correlation done=34 total=199
+@progress stage=correlation done=39 total=199
+@progress stage=correlation done=43 total=199
+@progress stage=correlation done=47 total=199
+@progress stage=correlation done=50 total=199
+@progress stage=correlation done=54 total=199
+@progress stage=correlation done=57 total=199
+@progress stage=correlation done=60 total=199
+@progress stage=correlation done=63 total=199
+@progress stage=correlation done=66 total=199
+@progress stage=correlation done=69 total=199
+@progress stage=correlation done=72 total=199
+@progress stage=correlation done=75 total=199
+@progress stage=correlation done=78 total=199
+@progress stage=correlation done=81 total=199
+@progress stage=correlation done=84 total=199
+@progress stage=correlation done=86 total=199
+@progress stage=correlation done=88 total=199
+@progress stage=correlation done=90 total=199
+@progress stage=correlation done=92 total=199
+@progress stage=correlation done=94 total=199
+@progress stage=correlation done=96 total=199
+@progress stage=correlation done=98 total=199
+@progress stage=correlation done=100 total=199
+@progress stage=correlation done=102 total=199
+@progress stage=correlation done=104 total=199
+@progress stage=correlation done=106 total=199
+@progress stage=correlation done=108 total=199
+@progress stage=correlation done=110 total=199
+@progress stage=correlation done=112 total=199
+@progress stage=correlation done=114 total=199
+@progress stage=correlation done=116 total=199
+@progress stage=correlation done=118 total=199
+@progress stage=correlation done=120 total=199
+@progress stage=correlation done=122 total=199
+@progress stage=correlation done=124 total=199
+@progress stage=correlation done=126 total=199
+@progress stage=correlation done=128 total=199
+@progress stage=correlation done=130 total=199
+@progress stage=correlation done=132 total=199
+@progress stage=correlation done=134 total=199
+@progress stage=correlation done=136 total=199
+@progress stage=correlation done=138 total=199
+@progress stage=correlation done=140 total=199
+@progress stage=correlation done=142 total=199
+@progress stage=correlation done=144 total=199
+@progress stage=correlation done=146 total=199
+@progress stage=correlation done=148 total=199
+@progress stage=correlation done=150 total=199
+@progress stage=correlation done=152 total=199
+@progress stage=correlation done=154 total=199
+@progress stage=correlation done=156 total=199
+@progress stage=correlation done=158 total=199
+@progress stage=correlation done=160 total=199
+@progress stage=correlation done=162 total=199
+@progress stage=correlation done=164 total=199
+@progress stage=correlation done=166 total=199
+@progress stage=correlation done=168 total=199
+@progress stage=correlation done=169 total=199
+@progress stage=correlation done=171 total=199
+@progress stage=correlation done=173 total=199
+@progress stage=correlation done=175 total=199
+@progress stage=correlation done=177 total=199
+@progress stage=correlation done=179 total=199
+@progress stage=correlation done=180 total=199
+@progress stage=correlation done=182 total=199
+@progress stage=correlation done=184 total=199
+@progress stage=correlation done=185 total=199
+@progress stage=correlation done=186 total=199
+@progress stage=correlation done=187 total=199
+@progress stage=correlation done=188 total=199
+@progress stage=correlation done=189 total=199
+@progress stage=correlation done=190 total=199
+@progress stage=correlation done=191 total=199
+@progress stage=correlation done=192 total=199
+@progress stage=correlation done=193 total=199
+@progress stage=correlation done=194 total=199
+@progress stage=correlation done=195 total=199
+@progress stage=correlation done=196 total=199
+@progress stage=correlation done=197 total=199
+@progress stage=correlation done=198 total=199
+@progress stage=correlation done=199 total=199
+@progress stage=azimuthal done=199 total=199
+... power spectra calculated
+@progress stage=write done=0 total=4
+MATLAB support not compiled in: azimuthal averages written to /tmp/rec/out_fifo_cpu/brownian_128_dinamics.mat
+-----------------------------------------------------------------
+LOG
+
+device : NVIDIA RTX 4000 Ada Generation
+
+EXECUTION_SIZES
+#_images:	200
+image_size:	128	128
+#_storable_FFT:	200
+#_averages_requested:	200
+#_computed_FFTs:	398
+#_computed_differences:	19900
+
+ELAPSED_TIMES
+1)reading_from_disk_[s]:	0.0592412
+2)writing_to_disk_[s]:	0.00354258
+3)comunication_from_host_to_device_[s]:	0
+4)comunication_from_device_to_host_[s]:	0.00515981
+5)FFT_and_normalization_of_images_[s]:	0.2832
+6)differences_between_FFTs_of_images_[s]:	5.42957
+7)azimuthal_averages_[s]:	0
+total_execution_time_[s]:	5.9648
+tot_-_sum_n):	0.184083
+number_of_groups:	1
+radial_lut_length:	6488
+n_capacity:	200
+tot_memory_fft_images:	20761600
+tot_calculation_memory:	10380800
+@progress stage=write done=4 total=4
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_1.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_2.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_3.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_4.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_5.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_6.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_7.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_8.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_9.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_10.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_11.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_12.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_13.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_14.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_15.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_16.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_17.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_18.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_19.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_20.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_21.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_22.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_23.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_24.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_25.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_26.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_27.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_28.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_29.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_30.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_31.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_32.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_33.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_34.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_35.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_36.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_37.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_38.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_39.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_40.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_41.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_42.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_43.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_44.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_45.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_46.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_47.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_48.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_49.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_50.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_51.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_52.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_53.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_54.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_55.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_56.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_57.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_58.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_59.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_60.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_61.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_62.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_63.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_64.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_65.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_66.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_67.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_68.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_69.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_70.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_71.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_72.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_73.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_74.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_75.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_76.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_77.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_78.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_79.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_80.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_81.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_82.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_83.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_84.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_85.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_86.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_87.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_88.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_89.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_90.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_91.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_92.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_93.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_94.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_95.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_96.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_97.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_98.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_99.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_100.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_101.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_102.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_103.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_104.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_105.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_106.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_107.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_108.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_109.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_110.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_111.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_112.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_113.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_114.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_115.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_116.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_117.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_118.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_119.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_120.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_121.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_122.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_123.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_124.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_125.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_126.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_127.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_128.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_129.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_130.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_131.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_132.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_133.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_134.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_135.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_136.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_137.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_138.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_139.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_140.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_141.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_142.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_143.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_144.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_145.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_146.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_147.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_148.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_149.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_150.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_151.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_152.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_153.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_154.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_155.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_156.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_157.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_158.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_159.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_160.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_161.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_162.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_163.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_164.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_165.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_166.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_167.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_168.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_169.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_170.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_171.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_172.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_173.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_174.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_175.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_176.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_177.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_178.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_179.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_180.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_181.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_182.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_183.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_184.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_185.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_186.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_187.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_188.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_189.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_190.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_191.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_192.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_193.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_194.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_195.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_196.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_197.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_198.mat
+@result kind=spectra file=/tmp/rec/out_fifo_cpu/brownian_128_spectrum_199.mat
+@result kind=means file=/tmp/rec/out_fifo_cpu/brownian_128_average.vet
+@result kind=azimuthal file=/tmp/rec/out_fifo_cpu/brownian_128_dinamics.mat
+@result kind=time_sequence file=/tmp/rec/out_fifo_cpu/brownian_128_time_sequence.txt
+@result kind=log file=/tmp/rec/out_fifo_cpu/brownian_128_log.txt
+@done status=ok

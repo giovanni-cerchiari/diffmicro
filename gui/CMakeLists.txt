@@ -6,7 +6,7 @@
 # Alone (no CUDA toolkit needed):
 #   cmake -S gui -B build_gui -DCMAKE_PREFIX_PATH=<Qt 6 prefix> && cmake --build build_gui
 #
-# Targets: diffmicro_gui_lib (static, the GUI classes), diffmicro-gui (program).
+# Targets: diffmicro_gui_lib (static, the GUI classes), diffmicro-gui (program), test_gui (DMGUI_BUILD_TESTS).
 
 cmake_minimum_required(VERSION 3.18)
 if(NOT DEFINED PROJECT_NAME)
@@ -19,6 +19,8 @@ if(NOT DEFINED PROJECT_NAME)
 else()
   set(DMGUI_STANDALONE OFF)
 endif()
+
+option(DMGUI_BUILD_TESTS "diffmicro-gui tests (Qt Test, run offscreen)" ON)
 
 find_package(Qt6 REQUIRED COMPONENTS Widgets PrintSupport Svg)
 
@@ -53,4 +55,47 @@ target_link_libraries(diffmicro-gui PRIVATE diffmicro_gui_lib)
 if(NOT DMGUI_STANDALONE)
   # next to the diffmicro program: the GUI finds it there by default
   set_target_properties(diffmicro-gui PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
+endif()
+
+if(DMGUI_BUILD_TESTS)
+  find_package(Qt6 REQUIRED COMPONENTS Test)
+  add_executable(test_gui tests/test_gui.cpp)
+  set_target_properties(test_gui PROPERTIES AUTOMOC ON CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
+  target_link_libraries(test_gui PRIVATE diffmicro_gui_lib Qt6::Test)
+  # the diffmicro program for the end-to-end tests (skipped without it) and the test images (DIFFMICRO_TESTDATA_DIR)
+  if(TARGET diffmicro)
+    set(DMGUI_TEST_DIFFMICRO $<TARGET_FILE:diffmicro>)
+  else()
+    set(DMGUI_TEST_DIFFMICRO "" CACHE FILEPATH "diffmicro executable for the end-to-end tests of the GUI (optional)")
+  endif()
+  if(NOT DEFINED DIFFMICRO_TESTDATA_DIR AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/../../testdata/brownian_128)
+    set(DIFFMICRO_TESTDATA_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../testdata)
+  endif()
+  target_compile_definitions(test_gui PRIVATE
+    DMGUI_TEST_REF="${CMAKE_CURRENT_SOURCE_DIR}/tests/ref"
+    DMGUI_TEST_WORK="${CMAKE_CURRENT_BINARY_DIR}/test_work"
+    DMGUI_TEST_DATA="${DIFFMICRO_TESTDATA_DIR}"
+    DMGUI_TEST_DIFFMICRO="${DMGUI_TEST_DIFFMICRO}")
+  # one ctest entry per group of Qt Test functions; never on the screen: offscreen platform, no display variables;
+  # settings (QSettings) in the work folder, not in the user's
+  set(DMGUI_TEST_GROUPS
+    "progress_parser:parse_lines,parse_recorded_runs,final_status_mapping"
+    "config_form:round_trip_unchanged,round_trip_edit,messages_equal_validate_config,messages_equal_cli_check,mode_dependent_fields,new_document_and_dirty"
+    "image_reader:tiff_pixels_reference,binary_image_format,browser_interval_and_flags"
+    "run_refused:run_refused_invalid,run_missing_executable"
+    "end_to_end:e2e_tc_cpu,e2e_fifo_cpu,e2e_gpu_paths,e2e_unsaved_copy"
+    "stop:stop_keeps_earlier_results,stop_timeout_kills"
+    "results_viewer:results_values_equal_dmf,results_incomplete_and_bases"
+    "main_window:settings_and_recent_files,screenshots")
+  foreach(group ${DMGUI_TEST_GROUPS})
+    string(REPLACE ":" ";" parts "${group}")
+    list(GET parts 0 name)
+    list(GET parts 1 funcs)
+    string(REPLACE "," ";" funcs "${funcs}")
+    add_test(NAME gui_${name} COMMAND test_gui ${funcs})
+    set_tests_properties(gui_${name} PROPERTIES
+      ENVIRONMENT "QT_QPA_PLATFORM=offscreen;XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/test_work/config_${name}"
+      ENVIRONMENT_MODIFICATION "DISPLAY=unset:;WAYLAND_DISPLAY=unset:"
+      TIMEOUT 900)
+  endforeach()
 endif()

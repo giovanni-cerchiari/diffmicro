@@ -1,0 +1,28 @@
+===============================================================
+diffmicro  Copyright (C) 2011  Giovanni Cerchiari
+diffmicro  Copyright (C) 2020  Giovanni Cerchiari, Mojtaba Norouzisadeh
+This program comes with ABSOLUTELY NO WARRANTY; for details visit : https://www.gnu.org/licenses/
+This is free software, and you are welcome to redistribute it
+under certain conditions;  visit : https://www.gnu.org/licenses/ for details.
+===============================================================
+first_image : /tmp/rec/bad_imgs/img_0000.tif
+last_image : /tmp/rec/bad_imgs/img_0003.tif
+number_of_averages : 4
+delay_max : 200
+path output : /tmp/rec/out_err/
+execution in "time correlation" mode on CPU selected 
+
+Device 0: "NVIDIA RTX 4000 Ada Generation"
+Compute Capability : 8.9
+gpu device correctly initialized
+---------------------------------------------
+number of images : 4
+image size : 128 x 128
+number of storable FFTs : 1
+
+calculating power spectra ...
+@progress stage=load done=0 total=4
+@progress stage=correlation done=0 total=1
+@progress stage=azimuthal done=0 total=4
+@error msg=error : cannot read the image /tmp/rec/bad_imgs/img_0001.tif
+@done status=error
