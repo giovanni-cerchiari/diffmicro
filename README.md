@@ -99,7 +99,50 @@ file and starts the same program as a separate process (`diffmicro --progress --
   the other plot), spectra with a frame player (files read when shown), image DC terms (`_average.vet`, proportional to
   the image means; optionally converted to mean intensities with the image size of the log), time sequence, log.
   Every figure exports to PNG / SVG / PDF.
-Settings (executable, recent files, window layout) are kept with QSettings (Linux: `~/.config/diffmicro/diffmicro-gui.conf`).
+* Remote runs (ssh): the Run page chooses where diffmicro runs, "this computer" or a remote profile (Settings > Remote
+  computers: name, host, user, port, optional private key file, remote diffmicro, remote work folder; "Test connection"
+  runs `diffmicro --version` there). See "Remote runs" below.
+Settings (executable, recent files, window layout, remote profiles and remote runs) are kept with QSettings
+(Linux: `~/.config/diffmicro/diffmicro-gui.conf`).
+
+**Remote runs (diffmicro-gui over ssh)**
+The GUI runs diffmicro on another computer (e.g. a GPU server) with the system OpenSSH client (`ssh`; on Windows 10 and
+later the built-in OpenSSH client; another program: Settings > ssh executable). Only ssh is used (no scp / sftp): files go
+through `cat` on the remote side.
+* Login: keys or the ssh agent only. Every call has `-o BatchMode=yes`: ssh never asks for a password or passphrase and
+  never accepts an unknown host key; the GUI never asks for or stores a password. Set up once, in a terminal:
+  `ssh-keygen` (if you have no key), `ssh-copy-id user@host` (or append your `.pub` key to `~/.ssh/authorized_keys` on the
+  server), load a key with a passphrase in the agent (`ssh-add`), then `ssh user@host` once to check and accept the host
+  key (it goes into your `known_hosts`). A failed login, an unknown or changed host key, a refused connection are reported
+  with what to do.
+* Remote computer: a POSIX shell (`sh`, any login shell that understands single quotes) and the usual tools (`cat`,
+  `tail`, `wc`, `kill`, `mkdir`, `mv`, `nohup`; `setsid` if present), diffmicro installed. A non-interactive ssh shell may
+  have a shorter PATH than a terminal: give the full path of diffmicro in the profile if "Test connection" does not find
+  it. Profile paths may start with `~/` (the remote home).
+* Paths: with a remote profile, `path_images`, `path_output` and `file_valid_images` are paths of the remote computer
+  (relative ones: from the remote work folder). The form says so at the top, checks these fields as text only and lists
+  the image files of `path_images` over ssh (the derived values then use that list); "Check with diffmicro" runs
+  `diffmicro --check` on the remote computer (configuration sent on the standard input) and shows its messages.
+* Run: the configuration is copied to `<work folder>/run-<date>-<time>-<id>/user.txt` and diffmicro is started there
+  detached (`nohup setsid sh -c '...'`, output into `log.txt`, process id into `pid`, exit code into `rc` when it ends);
+  the run survives a closed GUI or a dropped connection. The GUI follows `log.txt` over ssh (`tail -c +N -f`), so the
+  progress and the log are those of a local run; after a dropped connection it reconnects and continues from the last
+  byte received (up to 20 attempts, 3 s apart; then the status is "connection lost" and the run goes on remotely).
+  Stop = `kill -TERM` of the remote process over ssh (then `kill -KILL` after the stop timeout); the process id is
+  checked against the run folder first (Linux `/proc`). On Linux servers with systemd `KillUserProcesses=yes`, processes
+  are killed at logout whatever `nohup`/`setsid` do: ask the administrator for `loginctl enable-linger <user>`.
+* Remote runs (Run > Remote runs): the runs started from this GUI (records in the settings: computer, run folder,
+  process id, state, exit code); "Refresh state" asks the computers, "Attach" follows a run again in the Run page (after
+  a restart of the GUI, or a lost connection), "Copy results" copies its outputs. At start the Run page says how many
+  remote runs were still running.
+* Results: "Copy results..." copies the output files of a finished remote run (the `@result` lines of its log) into a
+  local folder (default `<Documents>/diffmicro-remote/<run>`): azimuthal averages, image means, time sequence and log by
+  default, the spectra optionally (their number and total size are shown); then the Results page opens on that folder.
+  Files are written as `<name>.part` and renamed when complete.
+* Images: the image files of the remote `path_images` are listed over ssh; a frame is shown once copied into a local cache
+  ("Fetch this frame", or "fetch on each change"); the valid-image file is not read.
+* Not done: connection sharing (ssh ControlMaster) is not used, each operation opens its own ssh connection; Windows as
+  the GUI side is untested (the remote side must be POSIX).
 
 **Input** 
 The input images are the files of one folder (`path_images`) whose names end with `.tif`, `.tiff` or `.png` (any case);
