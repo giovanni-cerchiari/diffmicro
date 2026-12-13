@@ -50,6 +50,9 @@ Targets:
 * `qtfigure` (static library, `qtfigure/`): Qt 6 figure library built on QCustomPlot (`third_party/qcustomplot`), the
   successor of the OpenCV display library `display_opencv/`, with its demo `qtfigure_demo` and tests. Independent of the
   rest of diffmicro (no CUDA, FFTW, OpenCV); see `qtfigure/README.md`.
+* `diffmicro-gui` (`gui/`): the Qt 6 interface (below). It links Qt 6, qtfigure and `diffmicro_format` only (no CUDA,
+  FFTW or OpenCV), so it builds and starts on a computer without a GPU; it is built next to `diffmicro`. It also builds
+  alone, without the CUDA toolkit: `cmake -S gui -B build_gui -DCMAKE_PREFIX_PATH=<Qt 6 prefix>`.
 
 Options:
 * `-DDIFFMICRO_WITH_OPENCV_GUI=OFF` builds a command-line-only program that does not need OpenCV highgui (servers, clusters,
@@ -60,6 +63,7 @@ Options:
   programs; default OFF. `Test_CPUvsGPU.cpp` and `test_img_to_dev.cpp` no longer compile and are not built.
 * `-DDIFFMICRO_BUILD_QTFIGURE=ON/OFF`: the qtfigure library, `qtfigure_demo` and its tests; default ON when Qt 6
   (Widgets, PrintSupport, Svg; conda-forge package `qt6-main`) is found. The qtfigure tests run offscreen.
+* `-DDIFFMICRO_BUILD_GUI=ON/OFF`: `diffmicro-gui` and its tests; default ON when Qt 6 is found (needs qtfigure).
 * `-DDIFFMICRO_BUILD_TESTS=ON` (default): `ctest --test-dir build` runs the tests of the format library
   (`tests/format/test_format.cpp`) and, if `-DDIFFMICRO_TESTDATA_DIR=<testdata>` is given (or `../testdata` exists next to
   the sources), headless runs of the program on `brownian_128` (CPU paths) compared byte by byte with the reference outputs.
@@ -71,6 +75,31 @@ Set `DIFFMICRO_LEGACY_TIMECORR=1` to run the original implementation (e.g. for c
 `DIFFMICRO_TC_GROUP_FREQS=n` limits the wavevectors kept on the GPU at once (testing of the multi-group path).
 The number of image decoding threads is `NUMBER_THREAD_CPU`.
 On Linux the screen size used to place the windows is read from the environment variables `DIFFMICRO_SCREEN_WIDTH` and `DIFFMICRO_SCREEN_HEIGHT` (default 1920x1080).
+
+**Qt interface (diffmicro-gui)**
+`diffmicro-gui [user.txt] [--results <output folder>] [--diffmicro <executable>]` prepares configurations, shows the
+images, runs diffmicro and shows the results. The command line and `user.txt` stay the reference: the GUI edits the same
+file and starts the same program as a separate process (`diffmicro --progress --no-wait user.txt`).
+* Configuration: one field per line of `user.txt`, grouped (input, range, analysis, output, hardware, old OpenCV
+  interface). The validation is the one of diffmicro (`dmf::validate_config`): the messages next to the fields and in the
+  list are the ones `diffmicro --check` prints; "Check with diffmicro" runs `diffmicro --check` itself. Derived values
+  (images after `images_interval`, image size, effective `number_of_averages` / `delay_max`, output files) are shown.
+  Open / Save / Save as keep comments and unknown fields; an unchanged file is written back byte for byte.
+* Images: the image files of `path_images` in diffmicro's order, a slider with `images_interval` (drag its ends, or
+  "first / last = this file") and the files flagged 0 in the valid-image file; the image in a qtfigure figure (contrast,
+  colour maps, regions of interest, export). Images are read with Qt (TIFF/PNG); `.dat` / `.bin` files with the format of
+  `load_binary_image` (diffmicro itself reads every image with OpenCV and cannot read them).
+* Run: Run / Stop / Check, progress per stage and overall, elapsed time, log, final status from the exit code. A run is
+  refused while the configuration is invalid. A saved, unchanged configuration runs from its file; with unsaved changes
+  the content of the form runs from a temporary copy (the file is not written without Save). The working directory is
+  the folder of the file. Stop sends SIGTERM (diffmicro removes its temporary files and earlier results stay), and
+  SIGKILL after the stop timeout (Settings). Runs started from the GUI use `--set start=1` when the file has `start 0`.
+* Results: opened by itself after a successful run, or by hand for older runs (File > Open results folder): azimuthal
+  averages versus lag for chosen q bins and versus q for chosen lags (log axes; choose in the lists or double click on
+  the other plot), spectra with a frame player (files read when shown), image DC terms (`_average.vet`, proportional to
+  the image means; optionally converted to mean intensities with the image size of the log), time sequence, log.
+  Every figure exports to PNG / SVG / PDF.
+Settings (executable, recent files, window layout) are kept with QSettings (Linux: `~/.config/diffmicro/diffmicro-gui.conf`).
 
 **Input** 
 The input image should be sequentially named (ex: image_0000, image_0001... image_0010, ...) and placed into the same folder with no other file. Accepted image types are TIFF, PNG, JPG. Grayscale images of 8 or 16 bit per pixel are accepted. All the images of a series must have the size and bit depth of the first one: an image that differs (or has another depth) ends the run with an error that names the file and both sizes (exit code 2). The check is made when each image is read, not by `--check`, which reads only the first image.
