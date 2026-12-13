@@ -866,6 +866,27 @@ private slots:
 		QCOMPARE(w.results()->files().spectra.size(), 19);
 	}
 
+	void stop_right_after_start()
+	{
+		// a stop asked at once, while diffmicro may still be loading its libraries (before its SIGTERM handler is
+		// installed): the backend holds the SIGTERM back until the first output, so the run ends cleanly (exit 3)
+		if (!have_diffmicro() || !have_data()) QSKIP("no diffmicro / testdata");
+		for (int i = 0; i < 5; ++i)
+		{
+			const QString dir = fresh_dir(QString("stop_early_%1").arg(i));
+			QDir().mkpath(dir + "/out");
+			const QString file = make_config("tc_cpu", dir + "/user.txt", { { "path_output", dir + "/out/" } });
+			run_controller c;
+			QString err;
+			QVERIFY2(c.start_run(diffmicro_exe(), file, dir, false, false, err), qPrintable(err));
+			c.stop();
+			QVERIFY(wait_for([&]() { return !c.busy(); }, 60000));
+			QCOMPARE(c.status(), run_status::STOPPED);
+			QCOMPARE(c.exit_code(), 3);
+			QCOMPARE(QDir(dir + "/out").entryList(QDir::Files).size(), 0);
+		}
+	}
+
 	void stop_timeout_kills()
 	{
 		// a program that ignores SIGTERM: killed after the stop timeout, status "killed"

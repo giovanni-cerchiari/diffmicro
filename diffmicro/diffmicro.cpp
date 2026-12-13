@@ -238,8 +238,7 @@ static int diffmicro_main(int argc, char* argv[])
 	diffmicro_display_install_opencv();
 #endif
 
-	// SIGINT / SIGTERM (Windows: Ctrl-C / Ctrl-Break) request a stop, acted upon at the next safe point
-	stop_handlers_install();
+	// (the SIGINT / SIGTERM handlers are installed by main, or earlier: see early_stop_handlers below)
 
 	// --progress first, so that command-line errors are reported in the machine-readable form too
 	for (iarg = 1; iarg < argc; ++iarg)
@@ -434,9 +433,22 @@ static int diffmicro_main(int argc, char* argv[])
 	return DIFFMICRO_EXIT_OK;
 }
 
+#if defined(__ELF__) && (defined(__GNUC__) || defined(__clang__))
+// Stop handlers installed before the constructors of the shared libraries run (.preinit_array of the executable:
+// called by the dynamic loader after relocation, before any library or program constructor). Loading the CUDA,
+// OpenCV and Qt libraries and running their constructors takes tens of milliseconds; a SIGTERM in that time used to
+// kill the program with the default action. What remains unprotected is the exec and the relocation itself
+// (a few milliseconds). The handler only sets a flag (stop_requested), acted upon at the first safe point.
+static void early_stop_handlers(int, char**, char**) { stop_handlers_install(); }
+__attribute__((section(".preinit_array"), used)) static void (*const s_early_stop_handlers)(int, char**, char**) = early_stop_handlers;
+#endif
+
 int main(int argc, char* argv[])
 	// argv[1] (optional) = configuration file (user.txt); see print_usage for the options
 {
+	// SIGINT / SIGTERM (Windows: Ctrl-C / Ctrl-Break) request a stop, acted upon at the next safe point.
+	// First statement of main (on ELF systems they are already installed, see early_stop_handlers).
+	stop_handlers_install();
 	try
 	{
 		return diffmicro_main(argc, argv);

@@ -56,7 +56,11 @@ SIGINT and SIGTERM (Windows: CTRL_C_EVENT, CTRL_BREAK_EVENT through SetConsoleCt
 checked at safe points (per image or per batch of each computation path). When it is found set, the program removes
 the temporary files of the run (see OUTPUT FILES), writes "@done status=stopped" and exits with code 3.
 A second signal while the first one is being handled terminates the program at once (default action), and so does a
-signal that arrives before main() has installed the handlers (the first tens of milliseconds, while libraries load).
+signal that arrives before the handlers exist. They are installed first thing in main(), and on Linux (ELF) already
+from the .preinit_array of the executable, before the constructors of the shared libraries; what remains is the time
+the dynamic loader needs to map and relocate the libraries (CUDA, OpenCV, Qt...): about 10-40 ms here, depending
+on the load of the machine. A program that drives diffmicro should therefore send its first SIGTERM only after the
+first output line (diffmicro-gui does: dmgui_backend.h, stop_defer_max_ms).
 Latency: the GPU time-correlation pipeline queues its correlation batches asynchronously, so a stop requested
 during that stage is acted upon when the queued GPU work has finished (well below a second for 2000 x 512^2).
 The last safe point is before the log is written: a stop requested later is ignored and the run completes.

@@ -116,6 +116,7 @@ bool ssh_backend::start(const run_request &req)
 	m_rx = 0;
 	m_attempts = 0;
 	m_stop_pending = 0;
+	m_term_deferred = false;
 	m_record = remote_run_record();
 	const QString problem = m_profile.problem();
 	const QString cfg = req.arguments.isEmpty() ? QString() : req.arguments.last();
@@ -208,7 +209,8 @@ bool ssh_backend::start(const run_request &req)
 		emit output_line(QString("remote run %1 on %2: process %3, folder %4").arg(m_record.id, m_profile.destination())
 			.arg(m_pid).arg(m_record.run_dir), false);
 		begin_follow();
-		if (m_stop_pending) send_signal(m_stop_pending == 2 ? "KILL" : "TERM");
+		if (2 == m_stop_pending) send_signal("KILL");
+		else if (1 == m_stop_pending) request_term();
 	});
 	p->start();
 	p->write(content);
@@ -225,6 +227,7 @@ bool ssh_backend::attach(const QString &run_id)
 	m_profile = r.profile;
 	m_pid = r.pid;
 	m_rx = 0;
+	m_term_deferred = false;
 	m_attempts = 0;
 	m_partial[0].clear();
 	m_partial[1].clear();
@@ -253,6 +256,7 @@ void ssh_backend::begin_follow()
 		if (p != m_proc) return;
 		const QByteArray b = p->readAllStandardOutput();
 		m_rx += b.size();
+		if (m_term_deferred && (0 < m_rx)) { m_term_deferred = false; send_signal("TERM"); }
 		feed(b, false, false);
 	});
 	connect(p, &QProcess::readyReadStandardError, this, [this, p]() { if (p == m_proc) m_err += p->readAllStandardError(); });
@@ -382,10 +386,21 @@ void ssh_backend::send_signal(const QString &sig)
 	p->closeWriteChannel();
 }
 
+void ssh_backend::request_term()
+{
+	if (0 < m_rx) { send_signal("TERM"); return; }
+	if (m_term_deferred) return;
+	m_term_deferred = true;
+	const qint64 pid = m_pid;
+	QTimer::singleShot(stop_defer_max_ms, this, [this, pid]() {
+		if (m_term_deferred && (pid == m_pid) && running()) { m_term_deferred = false; send_signal("TERM"); }
+	});
+}
+
 void ssh_backend::request_stop()
 {
 	if (m_phase == STARTING) m_stop_pending = std::max(m_stop_pending, 1);
-	else if (m_phase == FOLLOWING || m_phase == WAITING || m_phase == FETCHING_REST) send_signal("TERM");
+	else if (m_phase == FOLLOWING || m_phase == WAITING || m_phase == FETCHING_REST) request_term();
 	else if (m_phase == CHECKING && m_proc) m_proc->kill();
 }
 

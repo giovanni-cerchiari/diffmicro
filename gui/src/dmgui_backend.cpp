@@ -3,6 +3,9 @@ This file is part of diffmicro-gui (diffmicro project), GNU GPL v3 or later (see
 */
 #include "dmgui_backend.h"
 
+#include <QPointer>
+#include <QTimer>
+
 namespace dmgui {
 
 local_backend::local_backend(QObject *parent) : run_backend(parent) {}
@@ -29,6 +32,8 @@ bool local_backend::start(const run_request &req)
 	m_partial[0].clear();
 	m_partial[1].clear();
 	m_started = false;
+	m_output_seen = false;
+	m_stop_deferred = false;
 	if (!req.working_dir.isEmpty()) m_proc->setWorkingDirectory(req.working_dir);
 	QProcess *p = m_proc;
 	connect(p, &QProcess::readyReadStandardOutput, this, [this, p]() { if (p == m_proc) read_channel(QProcess::StandardOutput, false); });
@@ -52,7 +57,13 @@ void local_backend::read_channel(QProcess::ProcessChannel ch, bool flush)
 {
 	const int k = (ch == QProcess::StandardOutput) ? 0 : 1;
 	m_proc->setReadChannel(ch);
-	m_partial[k] += m_proc->readAll();
+	const QByteArray data = m_proc->readAll();
+	m_partial[k] += data;
+	if (!data.isEmpty() && !m_output_seen)
+	{
+		m_output_seen = true;
+		if (m_stop_deferred) QTimer::singleShot(0, this, [this]() { if (m_stop_deferred) stop_now(); });
+	}
 	int start = 0;
 	for (;;)
 	{
@@ -73,6 +84,17 @@ void local_backend::read_channel(QProcess::ProcessChannel ch, bool flush)
 
 void local_backend::request_stop()
 {
+	if (!running()) return;
+	if (m_output_seen) { stop_now(); return; }
+	// nothing written yet: the program may still be loading its libraries, before its SIGTERM handler exists
+	m_stop_deferred = true;
+	QPointer<QProcess> p(m_proc);
+	QTimer::singleShot(stop_defer_max_ms, this, [this, p]() { if (p && p == m_proc && m_stop_deferred) stop_now(); });
+}
+
+void local_backend::stop_now()
+{
+	m_stop_deferred = false;
 	if (running()) m_proc->terminate();
 }
 

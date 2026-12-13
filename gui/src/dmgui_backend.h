@@ -88,9 +88,18 @@ public:
 private:
 	void read_channel(QProcess::ProcessChannel ch, bool flush);
 	QProcess *m_proc = nullptr;
+	void stop_now();
 	QByteArray m_partial[2];
 	bool m_started = false;
+	/*!the program has written something: it is in its main() and handles SIGTERM (see request_stop)*/
+	bool m_output_seen = false;
+	bool m_stop_deferred = false;
 };
+
+/*!A stop asked before the program has written its first output is sent when that output arrives, at the latest after
+this time (ms). diffmicro installs its SIGTERM handler only once its libraries are loaded (tens of ms after the start,
+diffmicro.cpp early_stop_handlers): a SIGTERM before that would kill it with the default action instead of a clean stop.*/
+constexpr int stop_defer_max_ms = 2000;
 
 /*!Runs "<program> <args>" synchronously (for short commands such as --version); returns the exit code, -1 if it
 could not be started or timed out. Output: stdout + stderr.*/

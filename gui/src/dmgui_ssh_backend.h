@@ -76,6 +76,10 @@ private:
 	int m_attempts = 0, m_max_attempts = 20, m_retry_ms = 3000;
 	/*!stop asked while the run was starting: 1 TERM, 2 KILL (sent once the process id is known)*/
 	int m_stop_pending = 0;
+	/*!TERM asked before any byte of the log was received: sent with the first bytes, at the latest after
+	stop_defer_max_ms (the remote program may still be loading its libraries, see local_backend)*/
+	bool m_term_deferred = false;
+	void request_term();
 	QTimer *m_retry = nullptr;
 	run_status m_override = run_status::NOT_STARTED;
 	QString m_override_note;
