@@ -572,20 +572,22 @@ void calc_power_spectra_fifo(INDEX nimages, INDEX &useri_dist_max, STORE_REAL* i
 	//---------------------------------------------------------------------
 	fifo.init(s_power_spectra.numerosity, s_load_image.dim);
 
-	std::vector<std::thread> threads;
+	// one group of s_power_spectra.numerosity lags after the other: the groups share the FIFO and the device
+	// accumulators of the spectra, so they cannot run concurrently, and a group must be unloaded
+	// (pw_save_and_azth_avg) before the next one overwrites the accumulators.
+	// (Before: one std::thread per group, all at the same time, and a std::thread th1 that was never joined:
+	// std::terminate, exit 134, whenever the lags did not fit in memory in one pass.)
 	for (j = 0; j < n_group; ++j)
 	{
-		threads.push_back(std::thread([&, j]() {
-			jj = 1 + j * s_power_spectra.numerosity;
-			// calculating a group of power spectra
-			calc_diagonal(jj, &(power_spectra_avg_counter[jj]), fifo, nimages, image_mean);
-			// npw is the number of power spectra to be transfered from the video card to the ram
-			npw = s_power_spectra.numerosity;
-			std::thread th1(pw_save_and_azth_avg, ram_radial_lut, jj, npw, dimr, azh_avgs, ram_power_spectra);
-			}));
+		jj = 1 + j * s_power_spectra.numerosity;
+		// calculating a group of power spectra
+		calc_diagonal(jj, &(power_spectra_avg_counter[jj]), fifo, nimages, image_mean);
+		// npw is the number of power spectra to be transfered from the video card to the ram
+		npw = s_power_spectra.numerosity;
+		pw_save_and_azth_avg(ram_radial_lut, jj, npw, dimr, azh_avgs, ram_power_spectra);
+		s_prog_azh += (std::uint64_t)(npw);
+		progress_update("azimuthal", s_prog_azh, s_prog_azh_total);
 	}
-	for (auto& thread : threads)
-		thread.join();
 	//----------------------------------------------------------------------
 	// out of group elements
 	if (0 != group_rem)
