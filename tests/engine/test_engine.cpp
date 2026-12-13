@@ -121,6 +121,8 @@ static int run_engine(dm::engine &e, run_record &rec, dm::live_observer *live = 
 	opt.live = live;
 	e.set_options(opt);
 	rec.code = e.run();
+	// the callbacks refer to locals of this function: the engine must not keep them (configure* writes text too)
+	e.set_callbacks(dm::run_callbacks());
 	return rec.code;
 }
 
