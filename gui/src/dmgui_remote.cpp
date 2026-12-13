@@ -394,6 +394,14 @@ QString script_list_files(const remote_profile &p, const QString &folder)
 		"for f in * .[!.]* ..?*; do [ -f \"$f\" ] && printf '%s\\n' \"$f\"; done; exit 0";
 }
 
+QString script_read_file(const remote_profile &p, const QString &path, qint64 max_bytes)
+{
+	return "W=" + sh_quote_path(p.work_folder) + "; F=" + sh_quote(path) + "; cd \"$W\" 2>/dev/null; "
+		"{ [ -f \"$F\" ] && [ -r \"$F\" ]; } || { echo \"dmgui: cannot read the file $F\" >&2; exit 98; }; "
+		"S=$(wc -c < \"$F\"); [ \"$S\" -le " + QString::number(max_bytes) + " ] || "
+		"{ echo \"dmgui: $F is larger than " + QString::number(max_bytes) + " bytes\" >&2; exit 98; }; exec cat \"$F\"";
+}
+
 QString script_sizes(const remote_profile &p)
 {
 	return "W=" + sh_quote_path(p.work_folder) + "; cd \"$W\" 2>/dev/null; "

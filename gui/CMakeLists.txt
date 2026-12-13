@@ -120,7 +120,7 @@ if(DMGUI_BUILD_TESTS)
       "quoting:quoting"
       "commands:command_lines,dmf_remote_validation,profiles_and_records"
       "connection:connection_and_failures,connection_sharing"
-      "check:remote_form_and_check,remote_frames"
+      "check:remote_form_and_check,remote_frames,remote_valid_file"
       "end_to_end:remote_tc_cpu,remote_fifo_cpu,remote_gpu_paths"
       "stop:remote_stop,remote_kill_after_timeout"
       "reattach:remote_reattach,remote_reconnect"

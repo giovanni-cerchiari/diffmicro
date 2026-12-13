@@ -138,14 +138,28 @@ main_window::main_window(QWidget *parent) : QMainWindow(parent)
 	connect(m_run, &run_panel::profiles_requested, this, [this]() { open_profiles_dialog(); });
 	connect(m_run, &run_panel::remote_runs_requested, this, [this]() { open_remote_runs_dialog(); });
 	connect(m_run, &run_panel::copy_results_requested, this, [this](const QString &id) { open_copy_dialog(id); });
-	connect(m_form, &config_form::validated, this, [this]() { if (m_model->remote()) list_remote_images(); });
+	connect(m_form, &config_form::validated, this, [this]() {
+		if (!m_model->remote()) return;
+		list_remote_images();
+		read_remote_valid_file();
+	});
 
 	load_settings();
 	update_title();
 	update_browser();
 }
 
-main_window::~main_window() {}
+main_window::~main_window()
+{
+	// ssh listing / reading still going: their end must not reach the half-destroyed window
+	for (QProcess *proc : { m_list_proc, m_valid_proc })
+		if (proc)
+		{
+			proc->disconnect(this);
+			proc->kill();
+			proc->waitForFinished(2000);
+		}
+}
 
 void main_window::load_settings()
 {
@@ -203,6 +217,8 @@ void main_window::apply_host(const QString &name)
 	}
 	m_list_tried.clear();
 	m_list_message.clear();
+	m_valid_tried.clear();
+	m_valid_message.clear();
 	m_form->update_remote_mode();
 	update_browser();
 }
@@ -267,6 +283,61 @@ void main_window::list_remote_images()
 	proc->closeWriteChannel();
 }
 
+void main_window::read_remote_valid_file()
+{
+	const QString path = m_model->value("file_valid_images");
+	if (!m_model->remote() || !m_model->has("file_valid_images") || path.isEmpty() || m_valid_proc) return;
+	if (path == m_model->remote_valid_path() || path == m_valid_tried) return;
+	const remote_profile p = m_run->profile();
+	m_valid_tried = path;
+	m_valid_message = "reading " + path + " on " + p.destination() + " ...";
+	m_valid_proc = new QProcess(this);
+	QProcess *proc = m_valid_proc;
+	connect(proc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this, [this, proc, p, path](int code, QProcess::ExitStatus st) {
+		const QByteArray out = proc->readAllStandardOutput();
+		const QString err = QString::fromLocal8Bit(proc->readAllStandardError());
+		proc->deleteLater();
+		m_valid_proc = nullptr;
+		if (!m_model->remote() || m_run->profile().name != p.name) return;
+		if (st == QProcess::NormalExit && is_sharing_failure(code, err) && disable_connection_sharing(p, err))
+		{
+			m_valid_tried.clear();
+			QTimer::singleShot(0, this, [this]() { read_remote_valid_file(); });
+			return;
+		}
+		if (st != QProcess::NormalExit || code != 0)
+		{
+			QString why = explain_ssh_failure(code, err, p.destination());
+			if (why.isEmpty())
+			{
+				QStringList lines;
+				for (const QString &l : err.split('\n', Qt::SkipEmptyParts)) lines << (l.startsWith("dmgui: ") ? l.mid(7) : l);
+				why = lines.isEmpty() ? QString("exit code %1").arg(code) : lines.join("; ");
+			}
+			m_valid_message = "valid-image file not read: " + why;
+			m_model->set_remote_valid_text(path, QByteArray(), false);
+		}
+		else
+		{
+			m_valid_message.clear();
+			m_model->set_remote_valid_text(path, out, true);
+		}
+		update_browser();
+		// file_valid_images edited during the reading: read the new one
+		if (m_model->has("file_valid_images") && m_model->value("file_valid_images") != path)
+			QTimer::singleShot(0, this, [this]() { read_remote_valid_file(); });
+	});
+	connect(proc, &QProcess::errorOccurred, this, [this, proc, p](QProcess::ProcessError e) {
+		if (e != QProcess::FailedToStart) return;
+		proc->deleteLater();
+		m_valid_proc = nullptr;
+		m_valid_message = "valid-image file not read: " + explain_ssh_failure(-1, QString(), p.destination(), true);
+		update_browser();
+	});
+	proc->start(ssh_program(), ssh_arguments(p, script_read_file(p, path, 64LL << 20)));
+	proc->closeWriteChannel();
+}
+
 profiles_dialog *main_window::open_profiles_dialog()
 {
 	profiles_dialog *d = new profiles_dialog(this);
@@ -328,12 +399,18 @@ void main_window::update_browser()
 	                               : QString("path_images: %1 - %2 image files (diffmicro's list and order)").arg(path).arg(files.size());
 	if (m_model->remote())
 	{
-		valid.clear();   // the valid-image file is on the other computer: not read
+		// the valid-image file of the other computer: marks once read over ssh (read_remote_valid_file)
+		if (!m_model->remote_valid_known()) valid.clear();
 		if (!m_list_message.isEmpty()) text = "remote path_images on " + m_model->remote_label() + ": " + m_list_message;
 		else if (!files.isEmpty())
 			text = QString("remote path_images on %1: %2 - %3 image files (listed over ssh, diffmicro's order; frames are copied on demand)")
 				.arg(m_model->remote_label(), path).arg(files.size());
 		else text = "remote path_images on " + m_model->remote_label() + ": " + (path.isEmpty() ? QString("(not set)") : path) + " - not listed";
+		if (m_model->has("file_valid_images"))
+		{
+			if (!valid.isEmpty()) text += QString("; valid-image file read over ssh: %1 of %2 flagged invalid").arg(valid.count(false)).arg(valid.size());
+			else if (!m_valid_message.isEmpty()) text += "; " + m_valid_message;
+		}
 	}
 	m_browser->set_files(files, valid, first, last, text);
 }

@@ -776,16 +776,19 @@ validation_result validate_config(const field_map &raw, const user_config &base,
 			v.file_valid_images = f->text;
 			valid_given = true;
 			std::ifstream fv;
+			std::istringstream fv_remote;
+			std::istream *in = &fv;
 			if (check_files) fv.open(v.file_valid_images.c_str(), std::ios::in);
-			if (false == check_files) {} // on another computer: not read here
-			else if (false == fv.good())
+			else if (NULL != options.valid_images_text) { fv_remote.str(*options.valid_images_text); in = &fv_remote; }
+			if ((false == check_files) && (NULL == options.valid_images_text)) {} // on another computer: not read here
+			else if (check_files && (false == fv.good()))
 				bad_value(f, "file_valid_images", "cannot read " + v.file_valid_images);
 			else
 			{
 				std::string vline;
 				std::uint64_t n_vline = 0, n_empty = 0;
 				bool flg_vok = true;
-				while (std::getline(fv, vline))
+				while (std::getline(*in, vline))
 				{
 					++n_vline;
 					const std::string tv = trim(vline);

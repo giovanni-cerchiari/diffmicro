@@ -89,6 +89,13 @@ public:
 	void set_remote_files(const QString &path_images, const QStringList &files, bool known);
 	/*!path_images the remote files were listed for ("" if none)*/
 	const QString &remote_files_path() const { return m_remote_files_path; }
+	/*!content of the remote file_valid_images path (read over ssh), used by validate() as the local file would be
+	(dmf::validate_options::valid_images_text); known false: not read, forget an earlier content*/
+	void set_remote_valid_text(const QString &path, const QByteArray &text, bool known);
+	/*!file_valid_images the remote content was read for ("" if none)*/
+	const QString &remote_valid_path() const { return m_remote_valid_path; }
+	/*!the remote valid-image file of the current file_valid_images has been read*/
+	bool remote_valid_known() const { return m_remote_valid_known && m_remote_valid_path == value("file_valid_images"); }
 
 signals:
 	/*!field: the field edited, "" when the whole document changed (new / open)*/
@@ -105,6 +112,9 @@ private:
 	QString m_remote_files_path;
 	std::vector<std::string> m_remote_files;
 	bool m_remote_files_known = false;
+	QString m_remote_valid_path;
+	std::string m_remote_valid_text;
+	bool m_remote_valid_known = false;
 };
 
 /*!Help text of each field (also the tool tips of the form).*/

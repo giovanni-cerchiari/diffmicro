@@ -344,6 +344,9 @@ struct validate_options
 	/*!with check_files false: the image files of path_images if they are known (listed on that computer; full
 	paths in diffmicro's order, see order_image_files), else NULL*/
 	const std::vector<std::string> *folder_files = NULL;
+	/*!with check_files false: the content of file_valid_images read on that computer (e.g. over ssh), checked and
+	used as a local file would be (same messages); NULL: not read*/
+	const std::string *valid_images_text = NULL;
 	/*!separator of the paths (output names, path_images with a final separator): '/' for a POSIX remote computer*/
 	char separator = path_sep;
 };

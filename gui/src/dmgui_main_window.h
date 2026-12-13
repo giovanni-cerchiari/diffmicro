@@ -60,6 +60,8 @@ public:
 	/*!true while the image files of a remote path_images are being listed over ssh*/
 	bool listing_remote() const { return m_list_proc != nullptr; }
 	const QString &remote_list_message() const { return m_list_message; }
+	bool reading_remote_valid() const { return m_valid_proc != nullptr; }
+	const QString &remote_valid_message() const { return m_valid_message; }
 
 	/*!Saves every page (and the sub-pages of the results) as a PNG (1200 pixels wide, 256 colours) into dir: <prefix><page>.png. Returns the files.*/
 	QStringList save_screenshots(const QString &dir, const QString &prefix = QString());
@@ -77,6 +79,8 @@ private:
 	void save_settings();
 	void apply_host(const QString &profile_name);
 	void list_remote_images();
+	/*!reads the remote file_valid_images over ssh (asynchronous; once per path until it changes)*/
+	void read_remote_valid_file();
 
 	config_model *m_model = nullptr;
 	config_form *m_form = nullptr;
@@ -92,6 +96,8 @@ private:
 	bool m_interactive = true;
 	QProcess *m_list_proc = nullptr;
 	QString m_list_path, m_list_tried, m_list_message;
+	QProcess *m_valid_proc = nullptr;
+	QString m_valid_tried, m_valid_message;
 };
 
 } // namespace dmgui

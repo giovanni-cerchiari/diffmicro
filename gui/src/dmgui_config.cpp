@@ -188,7 +188,18 @@ void config_model::set_remote(const QString &label)
 	m_remote_files_path.clear();
 	m_remote_files.clear();
 	m_remote_files_known = false;
+	m_remote_valid_path.clear();
+	m_remote_valid_text.clear();
+	m_remote_valid_known = false;
 	emit changed("#saved");   // validate again
+}
+
+void config_model::set_remote_valid_text(const QString &path, const QByteArray &text, bool known)
+{
+	m_remote_valid_path = known ? path : QString();
+	m_remote_valid_text = known ? text.toStdString() : std::string();
+	m_remote_valid_known = known;
+	emit changed("#saved");
 }
 
 void config_model::set_remote_files(const QString &path_images, const QStringList &files, bool known)
@@ -212,6 +223,7 @@ dmf::validation_result config_model::validate() const
 		o.separator = '/';
 		const bool known = m_remote_files_known && m_remote_files_path == value("path_images");
 		o.folder_files = known ? &m_remote_files : nullptr;
+		o.valid_images_text = remote_valid_known() ? &m_remote_valid_text : nullptr;
 		dmf::validation_result r = dmf::validate_config(fields, dmf::user_config(), o);
 		r.messages.insert(r.messages.begin(), msgs.begin(), msgs.end());
 		return r;
@@ -736,6 +748,9 @@ void config_form::update_notes(const dmf::validation_result &r)
 		valid_note = "required by flg_file_valid_image 1";
 	else if (m_model->has("file_valid_images") && !flag_value("flg_file_valid_image", false))
 		valid_note = "read also with flg_file_valid_image 0 (as diffmicro does)";
+	if (m_model->remote() && m_model->has("file_valid_images"))
+		valid_note += QString(valid_note.isEmpty() ? "" : "; ") + (m_model->remote_valid_known()
+			? "read over ssh from " + m_model->remote_label() : "on " + m_model->remote_label() + ": not read (yet)");
 	set_note("file_valid_images", valid_note);
 	set_note("images_interval", (r.ok && !r.image_files.empty()) ? QString("files %1 .. %2 of %3: %4 images").arg(r.values.first_image).arg(r.values.last_image)
 		.arg(r.folder_files.size()).arg(r.image_files.size()) : QString());
@@ -797,7 +812,7 @@ void config_form::update_derived(const dmf::validation_result &r)
 	t += row("delay_max", QString::number(v.delay_max) + (v.execution_mode_fifo ? "" : " (ignored in time correlation)") +
 		((!files_known && v.delay_max == 0) ? " (0 = all)" : ""));
 	t += row("frequency_max", QString::number(v.frequency_max));
-	if (!remote && !r.valid_image.empty() && m_model->has("file_valid_images"))
+	if ((!remote || m_model->remote_valid_known()) && !r.valid_image.empty() && m_model->has("file_valid_images"))
 	{
 		const size_t bad = std::count(r.valid_image.begin(), r.valid_image.end(), false);
 		t += row("valid images", QString("%1 of %2 files flagged invalid").arg(bad).arg(r.valid_image.size()));

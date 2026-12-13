@@ -159,7 +159,9 @@ through `cat` on the remote side.
   default, the spectra optionally (their number and total size are shown); then the Results page opens on that folder.
   Files are written as `<name>.part` and renamed when complete.
 * Images: the image files of the remote `path_images` are listed over ssh; a frame is shown once copied into a local cache
-  ("Fetch this frame", or "fetch on each change"); the valid-image file is not read.
+  ("Fetch this frame", or "fetch on each change"). The remote `file_valid_images` (relative: from the remote work folder)
+  is read over ssh (up to 64 MiB) and checked like a local one (0/1 per line, one per listed image file, same messages);
+  its invalid files are marked in the browser. If it cannot be read the browser says why and shows no marks.
 * Connection sharing (Linux and macOS; profile option "share one ssh connection", on by default; not available with the
   Windows OpenSSH client): the calls add `-o ControlMaster=auto -o ControlPath=<folder>/dmgui-%C -o ControlPersist=120`,
   so the listing, frames, status, stop and copies reuse one login; the background master connection ends 120 s after

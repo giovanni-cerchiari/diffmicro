@@ -542,7 +542,13 @@ QString image_browser::info_text() const
 	if (m_files.isEmpty()) return "";
 	const int k = current();
 	QString t = QString("file %1 of %2 : %3").arg(k + 1).arg(m_files.size()).arg(QFileInfo(m_files[k]).fileName());
-	if (!m_error.isEmpty()) return t + "\n" + m_error;
+	// flags of the file (also for a remote frame not copied yet, or an unreadable file)
+	QString flags;
+	if (!m_valid.isEmpty()) flags += m_valid[k] ? "   |   valid (1)" : "   |   INVALID (0 in the valid-image file)";
+	const int n = m_files.size();
+	const int f = (m_first == 0) ? 1 : m_first, l = (m_last == 0 || m_last > n) ? n : m_last;
+	if (k + 1 < f || k + 1 > l) flags += "   |   outside images_interval";
+	if (!m_error.isEmpty()) return t + flags + "\n" + m_error;
 	double mn = 0, mx = 0, sum = 0;
 	if (!m_image.pixels.empty())
 	{
@@ -551,11 +557,7 @@ QString image_browser::info_text() const
 	}
 	t += QString("   |   %1 x %2 pixels, %3 bit (%4)").arg(m_image.dimx).arg(m_image.dimy).arg(m_image.bits).arg(m_image.format);
 	t += QString("   |   min %1, max %2, mean %3").arg(mn).arg(mx).arg(sum / std::max<size_t>(1, m_image.pixels.size()), 0, 'g', 8);
-	if (!m_valid.isEmpty()) t += m_valid[k] ? "   |   valid (1)" : "   |   INVALID (0 in the valid-image file)";
-	const int n = m_files.size();
-	const int f = (m_first == 0) ? 1 : m_first, l = (m_last == 0 || m_last > n) ? n : m_last;
-	if (k + 1 < f || k + 1 > l) t += "   |   outside images_interval";
-	return t;
+	return t + flags;
 }
 
 void image_browser::update_labels()

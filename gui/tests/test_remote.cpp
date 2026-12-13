@@ -423,6 +423,27 @@ private slots:
 		bool warned = false;
 		for (const dmf::message &m : r.messages) warned = warned || QString::fromStdString(m.text).contains("is beyond the 9 image files");
 		QVERIFY(warned);
+		// the valid-image file read on the other computer: same rules and messages as a local file
+		{
+			dmf::validate_options ov = o;
+			const std::string good = "1\n0\n1\n1\n1\n0\n1\n1\n1\n\n";
+			ov.valid_images_text = &good;
+			dmf::validation_result rv = dmf::validate_config(fields, dmf::user_config(), ov);
+			QVERIFY(rv.ok);
+			QCOMPARE(rv.valid_image, std::vector<bool>({ true, false, true, true, true, false, true, true, true }));
+			const std::string few = "1\n0\n";
+			ov.valid_images_text = &few;
+			rv = dmf::validate_config(fields, dmf::user_config(), ov);
+			QVERIFY(!rv.ok);
+			QVERIFY(QString::fromStdString(rv.messages.back().text).contains("invalid file_valid_images : 2 values for 9 image files"));
+			const std::string bad = "1\nx\n";
+			ov.valid_images_text = &bad;
+			rv = dmf::validate_config(fields, dmf::user_config(), ov);
+			QVERIFY(!rv.ok);
+			bool found = false;
+			for (const dmf::message &m : rv.messages) found = found || QString::fromStdString(m.text).contains("/no/valid.txt line 2 : \"x\" must be 0 or 1");
+			QVERIFY(found);
+		}
 		// syntactic errors are still errors; first >= last without listing
 		doc.set("images_interval", "5 3");
 		doc.set("frequency_max", "x");
@@ -787,6 +808,67 @@ private slots:
 		b->show_file(7);
 		QVERIFY(!b->values().empty());
 		QDir(dir).removeRecursively();
+	}
+
+	void remote_valid_file()
+	{
+		// the valid-image file of the other computer, read over ssh: same flags as a local file, marks in the browser
+		if (!have_diffmicro() || !have_data()) QSKIP("no diffmicro / testdata");
+		const QString dir = fresh_dir("remote_valid");
+		remote_profile p = fake_profile(nasty_work("valid"));
+		QDir().mkpath(p.work_folder);
+		QByteArray valid;
+		for (int k = 0; k < 200; ++k) valid += (k % 50 == 7) ? "0\n" : "1\n";
+		write_all(p.work_folder + "/valid it's.txt", valid);   // relative path: from the remote work folder
+		const QString cfg = make_config("fifo_cpu", dir + "/user.txt", { { "path_output", dir + "/" },
+			{ "file_valid_images", "valid it's.txt" }, { "flg_file_valid_image", "1" } });
+		main_window w;
+		QVERIFY(remote_window(w, cfg, p));
+		QVERIFY(wait_for([&]() { return !w.reading_remote_valid() && w.model()->remote_valid_known(); }, 30000));
+		QVERIFY(wait_for([&]() { return w.form()->last_result().valid_image.size() == 200; }, 10000));
+		const dmf::validation_result &r = w.form()->last_result();
+		QVERIFY(r.ok);
+		QCOMPARE((int)(std::count(r.valid_image.begin(), r.valid_image.end(), false)), 4);
+		image_browser *b = w.browser();
+		QCOMPARE(b->n_files(), 200);
+		b->show_file(57);
+		QVERIFY2(b->info_text().contains("INVALID"), qPrintable(b->info_text()));
+		b->show_file(58);
+		QVERIFY(!b->info_text().contains("INVALID"));
+		// same flags as the local reading of the same file (local paths)
+		main_window wl;
+		wl.set_interactive(false);
+		const QString cfg_local = make_config("fifo_cpu", dir + "/user_local.txt", { { "path_output", dir + "/" },
+			{ "file_valid_images", p.work_folder + "/valid it's.txt" }, { "flg_file_valid_image", "1" } });
+		QVERIFY(wl.open_config(cfg_local));
+		QVERIFY(wl.runner()->set_host(QString()));   // local paths
+		QCOMPARE(wl.form()->last_result().valid_image, r.valid_image);
+		// a file that cannot be read: said in the browser, no marks; flg_file_valid_image 1 is left to the remote check
+		w.model()->set_value("file_valid_images", "no such file.txt");
+		QVERIFY(wait_for([&]() { return !w.reading_remote_valid() && w.remote_valid_message().contains("cannot read the file no such file.txt"); }, 30000));
+		QVERIFY(!w.model()->remote_valid_known());
+		b->show_file(57);
+		QVERIFY(!b->info_text().contains("INVALID"));
+		// wrong content: the messages of a local file
+		write_all(p.work_folder + "/bad.txt", "1\nx\n");
+		w.model()->set_value("file_valid_images", "bad.txt");
+		QVERIFY(wait_for([&]() { return !w.reading_remote_valid() && w.model()->remote_valid_known(); }, 30000));
+		QVERIFY(wait_for([&]() {
+			for (const dmf::message &m : w.form()->last_result().messages)
+				if (QString::fromStdString(m.text).contains("bad.txt line 2 : \"x\" must be 0 or 1")) return true;
+			return false;
+		}, 10000));
+		QVERIFY(!w.form()->last_result().ok);
+		// too few values for the 200 files
+		write_all(p.work_folder + "/few.txt", "1\n0\n");
+		w.model()->set_value("file_valid_images", "few.txt");
+		QVERIFY(wait_for([&]() {
+			for (const dmf::message &m : w.form()->last_result().messages)
+				if (QString::fromStdString(m.text).contains("2 values for 200 image files")) return true;
+			return false;
+		}, 30000));
+		QDir(dir).removeRecursively();
+		QDir(p.work_folder).removeRecursively();
 	}
 
 	//--------------------------------------------------------------------------------------------------------

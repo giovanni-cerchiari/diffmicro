@@ -131,7 +131,8 @@ enum remote_exit_code
 	REMOTE_NOT_STARTED = 94,    //!<the detached run wrote no process id
 	REMOTE_NO_RUN_FOLDER = 95,  //!<the run folder does not exist (removed?)
 	REMOTE_NOT_THIS_RUN = 96,   //!<the process id belongs to another program (the run has ended)
-	REMOTE_NO_FOLDER = 97       //!<a folder to list cannot be entered
+	REMOTE_NO_FOLDER = 97,      //!<a folder to list cannot be entered
+	REMOTE_NO_FILE = 98         //!<a file to read does not exist, cannot be read or is too large
 };
 
 /*!Explanation of a failed ssh call for the user ("" if it is not a connection problem): authentication (keys only),
@@ -164,6 +165,9 @@ QString script_signal(const QString &run_dir, qint64 pid, const QString &signal)
 QString script_status(const QString &run_dir, qint64 pid);
 /*!names of the regular files of a folder (one per line), the folder relative to the work folder*/
 QString script_list_files(const remote_profile &p, const QString &folder);
+/*!The content of a (small) text file, the path relative to the work folder; exit code REMOTE_NO_FILE and a "dmgui:"
+message on the standard error if it is not a readable file or larger than max_bytes.*/
+QString script_read_file(const remote_profile &p, const QString &path, qint64 max_bytes);
 /*!file names on the standard input (one per line, relative to the work folder): "<size>" or "-1" per line*/
 QString script_sizes(const remote_profile &p);
 /*!file names on the standard input: per file "@@F <size>\n" + the bytes, or "@@E\n" if it cannot be read*/
