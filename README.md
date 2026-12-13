@@ -1,5 +1,9 @@
 **Diffmicro**
 
+<!-- CI badge: replace OWNER/REPO once the repository runs .github/workflows/ci.yml on GitHub, and uncomment:
+[![CI](https://github.com/OWNER/REPO/actions/workflows/ci.yml/badge.svg)](https://github.com/OWNER/REPO/actions/workflows/ci.yml)
+-->
+
 This program implements the Differential Dynamic Algorithm.
 
 Given sequence of $`N`$ images $`I_n`$ equally spaced in time the program calculates the structure function $`d(m)`$ given by the following formula: 
@@ -48,6 +52,43 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
 ./build/diffmicro path/to/user.txt
 ```
+With the conda-forge environment of `environment.yml` (gcc 13, CUDA 12.6 toolkit, FFTW, OpenCV 4.13, Qt 6.12, doxygen;
+the versions the program is developed and tested with; any of micromamba / mamba / conda):
+```
+./build.sh --create-env ./env --test      # creates ./env from environment.yml, builds in build/, runs ctest (offscreen)
+./build.sh --env /path/to/env --package   # an existing environment; cpack afterwards
+./build.sh                                # $DIFFMICRO_ENV, the active conda env, ./env or ../env if present, else the system
+```
+`build.sh --help` lists the options; extra CMake arguments go after `--`. Without an environment (`--no-env`) the
+system toolchain and libraries are used, as with the plain `cmake` commands above.
+
+**Continuous integration** (`.github/workflows/ci.yml`, written but never run: no runner and no `act` here, expect fixes at
+the first run). Linux job (Ubuntu, micromamba environment from `environment.yml`, CUDA toolkit without a GPU,
+`CMAKE_CUDA_ARCHITECTURES=75;86`): build, the tests that need neither a GPU nor a display (Qt offscreen; the GPU cases
+skip themselves, the command-line runs on images need the test data, which is not in the repository), `cpack`, a check
+of the package in a clean environment, the archive as an artifact. Windows job (Visual Studio 2022 + the environment of
+`environment-windows.yml`): build, the same tests, the ZIP package. Simulated here: a build without test data and
+`CUDA_VISIBLE_DEVICES=` (no GPU visible) passes its 37 tests.
+
+**Windows build (untested: no Windows computer or cross compiler was available)**
+1. Install Visual Studio 2022 (workload "Desktop development with C++") and micromamba (or Miniforge).
+2. In a "x64 Native Tools Command Prompt for VS 2022", from the repository folder:
+   ```
+   micromamba create -p .\env -f environment-windows.yml
+   micromamba activate .\env
+   cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=%CD%\env\Library -DCMAKE_CUDA_ARCHITECTURES=native
+   cmake --build build
+   cd build && ctest --output-on-failure && cpack -G ZIP
+   ```
+   (`CMAKE_CUDA_ARCHITECTURES=native` needs the GPU in that computer; give e.g. `75;86;89` otherwise.) The CUDA toolkit
+   from NVIDIA's installer and Qt from the Qt installer (or aqtinstall) work as well: put their folders in
+   `CMAKE_PREFIX_PATH`.
+3. The ZIP contains `bin\diffmicro.exe`, `bin\diffmicro-gui.exe`, the DLLs of CUDA / cuFFT / FFTW / OpenCV, the Qt DLLs
+   and plugins (windeployqt) and the MSVC run-time. Windows-specific code: Ctrl-C / Ctrl-Break handler
+   (`SetConsoleCtrlHandler`), output renames with `MoveFileExA(MOVEFILE_REPLACE_EXISTING)`, stop of separate-process
+   runs from diffmicro-gui through `--stop-file` (QProcess cannot send a termination request to a console program on
+   Windows), the built-in OpenSSH client for remote runs (no connection sharing). Paths with characters outside the
+   ANSI code page cannot be passed to diffmicro.exe (narrow `argv`, `fopen`).
 Targets:
 * `diffmicro_format` (static library, `diffmicro/format/`, namespace `dmf`): the configuration file `user.txt` (all fields
   with their defaults, reading and writing that keeps comments and unknown fields, the validation with its messages)

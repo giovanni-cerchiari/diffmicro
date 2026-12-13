@@ -1,0 +1,31 @@
+# Build environment of diffmicro on Linux (conda-forge; micromamba, mamba or conda):
+#   micromamba create -p ./env -f environment.yml        (or: ./build.sh --create-env ./env)
+# Versions of the environment the program is developed and tested with (2026-12): CUDA 12.6 needs gcc <= 13.
+# The NVIDIA driver is not part of it (the GPU paths need one on the computer; the program builds without).
+name: diffmicro
+channels:
+  - conda-forge
+dependencies:
+  # build tools
+  - cmake=4.5
+  - make=4.4
+  - ninja
+  - pkg-config=0.29
+  - cxx-compiler
+  - gxx_linux-64=13.4
+  # CUDA toolkit (compiler, runtime, cuFFT)
+  - cuda-version=12.6
+  - cuda-nvcc=12.6
+  - cuda-cudart-dev=12.6
+  - libcufft-dev=11.3
+  # libraries of the computation
+  - fftw=3.3.11
+  - libopencv=4.13
+  # graphical interface and figure library
+  - qt6-main=6.12.1
+  # documentation (cmake --build build --target doc), optional
+  - doxygen=1.18
+  # tools/ scripts (validation, test data), optional
+  - python=3.14
+  - numpy
+  - sympy

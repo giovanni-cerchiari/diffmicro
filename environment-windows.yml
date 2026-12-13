@@ -1,0 +1,18 @@
+# Build environment of diffmicro on Windows (conda-forge), used by the CI (.github/workflows/ci.yml); untested.
+# The C++ compiler is Visual Studio 2022 (MSVC), not part of the environment: run from a "x64 Native Tools" prompt.
+#   micromamba create -p .\env -f environment-windows.yml
+#   cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=%CD%\env\Library
+name: diffmicro
+channels:
+  - conda-forge
+dependencies:
+  - cmake>=3.24
+  - ninja
+  - pkg-config
+  - cuda-version=12.6
+  - cuda-nvcc=12.6
+  - cuda-cudart-dev=12.6
+  - libcufft-dev=11.3
+  - fftw=3.3
+  - libopencv=4.13
+  - qt6-main=6.12

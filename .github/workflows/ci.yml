@@ -1,0 +1,143 @@
+# Continuous integration of diffmicro. Written for GitHub Actions; never run yet (no runner was available when it was
+# written, and `act` was not installed): expect fixes at the first run.
+#
+# Linux: conda-forge environment of environment.yml (gcc 13, CUDA 12.6 toolkit, FFTW, OpenCV, Qt 6), full build, the
+#        tests that need neither a GPU nor a display (Qt offscreen; the GPU cases skip themselves without a CUDA device,
+#        the command-line tests on images need the test data, which is not in the repository), then the package.
+# Windows: MSVC 2022 + the conda-forge environment of environment-windows.yml (CUDA 12.6 toolkit, FFTW, OpenCV, Qt 6),
+#        build, the same tests, the ZIP package (windeployqt).
+# No GPU on the hosted runners: CMAKE_CUDA_ARCHITECTURES is given explicitly (the default "native" needs a GPU).
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash -el {0}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0          # git describe: version string and package version
+
+      - name: Environment (environment.yml)
+        uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-file: environment.yml
+          environment-name: diffmicro
+          cache-environment: true
+
+      - name: Configure
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_PREFIX_PATH="$CONDA_PREFIX" \
+            -DCMAKE_CXX_COMPILER="$CONDA_PREFIX/bin/g++" \
+            -DCMAKE_CUDA_COMPILER="$CONDA_PREFIX/bin/nvcc" \
+            -DCMAKE_CUDA_HOST_COMPILER="$CONDA_PREFIX/bin/g++" \
+            -DCMAKE_CUDA_ARCHITECTURES="75;86" \
+            -DCMAKE_EXE_LINKER_FLAGS="-L$CONDA_PREFIX/lib -Wl,-rpath,$CONDA_PREFIX/lib"
+
+      - name: Build
+        run: cmake --build build -j"$(nproc)"
+
+      - name: Tests (no GPU, no display)
+        working-directory: build
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          unset DISPLAY WAYLAND_DISPLAY
+          ctest --output-on-failure -j"$(nproc)" --timeout 900
+
+      - name: Command line without a GPU
+        run: |
+          ./build/diffmicro --version
+          ./build/diffmicro --help > /dev/null
+          set +e; ./build/diffmicro; rc=$?; set -e
+          test "$rc" = 1    # no configuration file: message pointing to diffmicro-gui, exit code 1
+
+      - name: Package
+        working-directory: build
+        run: cpack -G TGZ
+
+      - name: Package test (clean environment)
+        run: |
+          mkdir -p pkgtest && tar -xzf build/diffmicro-*-Linux.tar.gz -C pkgtest
+          P=$(ls -d pkgtest/*)
+          env -i PATH=/usr/bin:/bin "$P/bin/diffmicro" --version
+          env -i PATH=/usr/bin:/bin QT_QPA_PLATFORM=offscreen "$P/bin/diffmicro-gui" --help > /dev/null
+          ! env -i PATH=/usr/bin:/bin ldd "$P/bin/diffmicro-gui" | grep "not found"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: diffmicro-linux
+          path: build/diffmicro-*-Linux.tar.gz
+          retention-days: 14
+
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 150
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Environment (environment-windows.yml)
+        uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-file: environment-windows.yml
+          environment-name: diffmicro
+          cache-environment: true
+          init-shell: powershell
+
+      - name: MSVC
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Configure
+        run: |
+          micromamba activate diffmicro
+          $prefix = "$env:CONDA_PREFIX\Library"
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release `
+            "-DCMAKE_PREFIX_PATH=$prefix" `
+            "-DCMAKE_CUDA_COMPILER=$prefix\bin\nvcc.exe" `
+            "-DCMAKE_CUDA_ARCHITECTURES=75;86"
+
+      - name: Build
+        run: |
+          micromamba activate diffmicro
+          cmake --build build --parallel
+
+      - name: Tests (no GPU, no display)
+        working-directory: build
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          micromamba activate diffmicro
+          ctest --output-on-failure --timeout 900
+
+      - name: Package
+        working-directory: build
+        run: |
+          micromamba activate diffmicro
+          cpack -G ZIP
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: diffmicro-windows
+          path: build/diffmicro-*-win64.zip
+          retention-days: 14
