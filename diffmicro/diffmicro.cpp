@@ -64,6 +64,9 @@ only the upper half of the averaged power spectra.
 #include "diffmicro_context.h"
 #include "diffmicro_run.h"
 #include <atomic>
+#include <chrono>
+#include <filesystem>
+#include <thread>
 #include <csignal>
 #include <new>
 #include <exception>
@@ -84,6 +87,22 @@ only the upper half of the averaged power spectra.
 /*!stop request of the run, set by SIGINT / SIGTERM (Windows: Ctrl-C / Ctrl-Break); the run checks it at its safe
 points (run_control::stop_flag). std::atomic<bool> is lock-free here, so the signal handler may set it.*/
 static std::atomic<bool> s_stop_flag(false);
+
+/*!--stop-file: a stop is requested when this file exists (polled every stop_file_poll_ms by a thread of its own). For
+programs that cannot send SIGTERM / Ctrl-Break: diffmicro-gui on Windows, where QProcess::terminate() posts WM_CLOSE,
+which a console program never receives. The file is never created, read or removed by diffmicro.*/
+static const int stop_file_poll_ms = 100;
+static void stop_file_watch(const std::string &path)
+{
+	std::thread([path]() {
+		for (;;)
+		{
+			std::error_code ec;
+			if (std::filesystem::exists(std::filesystem::u8path(path), ec)) { s_stop_flag.store(true); return; }
+			std::this_thread::sleep_for(std::chrono::milliseconds(stop_file_poll_ms));
+		}
+	}).detach();
+}
 
 /*!run control of the program outside a run: '@' lines of command-line / configuration errors and of --check*/
 static run_control s_cli_rc;
@@ -152,6 +171,9 @@ static void print_usage(std::ostream &out)
 		<< "                              @result kind=<spectra|azimuthal|means|time_sequence|log> file=<path>" << std::endl
 		<< "                              @error msg=<text>" << std::endl
 		<< "                              @done status=<ok|invalid|error|stopped>" << std::endl
+		<< "  --stop-file <path>        stop the run (as SIGTERM: exit code 3, temporary files removed) as soon as the" << std::endl
+		<< "                            file <path> exists (checked every 0.1 s; diffmicro never creates or removes it)." << std::endl
+		<< "                            For programs that cannot send signals (diffmicro-gui on Windows)" << std::endl
 		<< "  --no-wait                 accepted for compatibility (the program never waits for a key)" << std::endl
 		<< "  --version                 print the version and exit" << std::endl
 		<< "  -h, --help                this message" << std::endl
@@ -168,7 +190,7 @@ static void print_usage(std::ostream &out)
 		<< "             (exit code 2). JPEG and other formats are not read (lossless formats only)." << std::endl
 		<< std::endl
 		<< "exit codes : 0 ok, 1 invalid configuration or command line, 2 runtime error (CUDA, memory, files)," << std::endl
-		<< "             3 stopped by the user (SIGINT/SIGTERM, Ctrl-C)." << std::endl
+		<< "             3 stopped by the user (SIGINT/SIGTERM, Ctrl-C, --stop-file)." << std::endl
 		<< "outputs : written as <name>.part and renamed at the end of a successful run; a stopped or failed run" << std::endl
 		<< "          removes only its temporary files, earlier results are not touched." << std::endl
 		<< std::endl
@@ -210,6 +232,7 @@ static int diffmicro_main(int argc, char* argv[])
 	bool flg_progress = false;
 	std::vector< std::pair<std::string, std::string> > overrides;
 	std::string usage_error;
+	std::string stop_file;
 	int iarg;
 	// the configuration of the run
 	diffmicro_user_interface useri;
@@ -238,6 +261,16 @@ static int diffmicro_main(int argc, char* argv[])
 		else if ("--check" == arg)    flg_check = true;
 		else if ("--progress" == arg) {}
 		else if ("--no-wait" == arg)  {}
+		else if (("--stop-file" == arg) || (0 == arg.compare(0, 12, "--stop-file=")))
+		{
+			if ("--stop-file" == arg)
+			{
+				if (iarg + 1 >= argc) { usage_error = "--stop-file needs a file name"; break; }
+				stop_file = argv[++iarg];
+			}
+			else stop_file = arg.substr(12);
+			if (0 == stop_file.size()) { usage_error = "--stop-file needs a file name"; break; }
+		}
 		else if (("--set" == arg) || (0 == arg.compare(0, 6, "--set=")))
 		{
 			std::string kv;
@@ -270,6 +303,7 @@ static int diffmicro_main(int argc, char* argv[])
 		cli_exit(DIFFMICRO_EXIT_INVALID, "error : " + usage_error);
 	}
 	useri.cfg_overrides = overrides;
+	if (0 < stop_file.size()) stop_file_watch(stop_file);
 
 	std::cout <<"==============================================================="<<std::endl;
 	std::cout <<"diffmicro  Copyright (C) 2011  Giovanni Cerchiari"<<std::endl;

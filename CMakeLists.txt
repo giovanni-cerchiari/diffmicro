@@ -201,6 +201,13 @@ if(DIFFMICRO_BUILD_TESTS)
       set_tests_properties(engine_${group} PROPERTIES TIMEOUT 900
         ENVIRONMENT_MODIFICATION "DISPLAY=unset:;WAYLAND_DISPLAY=unset:;DIFFMICRO_LEGACY_TIMECORR=unset:;DIFFMICRO_TC_GROUP_FREQS=unset:")
     endforeach()
+    # --stop-file (stop request without signals, used by diffmicro-gui on Windows); POSIX shell script
+    if(UNIX)
+      add_test(NAME cli_stop_file
+        COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli_stop_file.sh $<TARGET_FILE:diffmicro> ${DIFFMICRO_TESTDATA_DIR}
+                ${CMAKE_CURRENT_BINARY_DIR}/test_work/cli_stop_file)
+      set_tests_properties(cli_stop_file PROPERTIES TIMEOUT 300)
+    endif()
     # CUDA / cuFFT failures in the FIFO GPU and legacy time-correlation GPU paths, injected with an LD_PRELOAD library
     # (Linux; skipped without a usable GPU)
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")

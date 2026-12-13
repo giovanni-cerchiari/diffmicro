@@ -250,6 +250,9 @@ Command-line options (`diffmicro --help`):
 * `--set field=value` replaces a field of the file for this run, without modifying the file (repeatable,
   e.g. `--set delay_max=500 --set images_interval=1,100`).
 * `--progress` writes machine-readable lines on the standard output, for programs that drive diffmicro (see below).
+* `--stop-file <path>` stops the run as SIGTERM does (exit code 3, temporary files removed, earlier results kept) as soon
+  as the file `<path>` exists (checked every 0.1 s by a thread of the program; diffmicro never creates or removes it).
+  For programs that cannot send signals: diffmicro-gui uses it on Windows.
 * `--no-wait` is accepted for compatibility (the program never waits for a key).
 * `--version` prints the version (`git describe` of the sources at build time), `--help` the usage.
 
@@ -263,8 +266,8 @@ Exit codes: 0 ok, 1 invalid configuration or command line, 2 runtime error (CUDA
 writing files), 3 stopped by the user.
 
 Stopping a run: SIGINT or SIGTERM (Ctrl-C; on Windows Ctrl-C or Ctrl-Break, e.g. `GenerateConsoleCtrlEvent` on a
-process started with `CREATE_NEW_PROCESS_GROUP`) is acted upon at the next safe point (every image or batch of images).
-A second signal terminates the program at once.
+process started with `CREATE_NEW_PROCESS_GROUP`), or the creation of the `--stop-file`, is acted upon at the next safe
+point (every image or batch of images). A second signal terminates the program at once.
 
 Output files are replaced only by a complete run: a run writes all its outputs (spectra, `_dinamics.mat`,
 `_average.vet`, `_time_sequence.txt`, `_log.txt`) under temporary names `<final name>.part` in the output folder and
