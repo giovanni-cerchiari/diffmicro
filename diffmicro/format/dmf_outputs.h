@@ -37,7 +37,12 @@ All binary files are written by write_mat_to_file / write_vet_to_file (diffmicro
                                    lags 0 .. N-1, N = number of images)
   <out><name>_dinamics.mat         azimuthal averages (flg_write_azimuthal_averages 1, square images only): N rows (row m =
                                    lag m, m = 0 .. N-1) x dimr columns (radial bins of the wavevector modulus, dimr from
-                                   frequency_max)
+                                   frequency_max). Column k: average over the 2-D spectrum where the modulus of the
+                                   wavevector in FFT index units, |(kx, ky)|, lies in [k - 1/2, k + 1/2) (each pixel
+                                   shared between neighbouring rings by sub-pixel areas, cpp-routine/angular_integ.h).
+                                   In physical units, for an image side of S pixels (image_size of the log), camera
+                                   pixel size p and magnification M: q_k = 2 pi k M / (S p) (a pattern of period S/k
+                                   pixels has its peak in column k)
   <out><name>_average.vet          image means (flg_write_images_average 1): N values, one per image of the run. Value =
                                    DC term of the scaled image FFT = sum / (sqrt(Npix) * 65536) = sqrt(Npix) * <I> / 65536
                                    (the "DC" convention), 1 for a null image

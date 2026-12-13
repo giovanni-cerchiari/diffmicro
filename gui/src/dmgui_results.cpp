@@ -8,6 +8,8 @@ This file is part of diffmicro-gui (diffmicro project), GNU GPL v3 or later (see
 
 #include <QCheckBox>
 #include <QComboBox>
+#include <QCryptographicHash>
+#include <QDoubleValidator>
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -19,6 +21,7 @@ This file is part of diffmicro-gui (diffmicro project), GNU GPL v3 or later (see
 #include <QMouseEvent>
 #include <QPushButton>
 #include <QRegularExpression>
+#include <QSettings>
 #include <QSplitter>
 #include <QTabWidget>
 #include <QTableWidget>
@@ -137,9 +140,31 @@ results_view::results_view(QWidget *parent) : QWidget(parent)
 	m_tabs = new QTabWidget(this);
 	lay->addWidget(m_tabs, 1);
 
-	// ---- azimuthal averages: selection lists + two plots
+	// ---- azimuthal averages: q axis panel, selection lists + two plots
 	QWidget *azw = new QWidget;
-	QHBoxLayout *azl = new QHBoxLayout(azw);
+	QVBoxLayout *azv = new QVBoxLayout(azw);
+	QHBoxLayout *qh = new QHBoxLayout;
+	m_q_phys_box = new QCheckBox("q in rad/\u00b5m: camera pixel", azw);
+	m_q_phys_box->setToolTip("q of bin k = 2 pi k M / (N p): N image side (pixels, from the log), p camera pixel size, M magnification. "
+		"Saved for this results folder (not in user.txt). Unticked: the bin index k");
+	m_pixel_edit = new QLineEdit(azw);
+	m_pixel_edit->setPlaceholderText("e.g. 6.5");
+	m_pixel_edit->setMaximumWidth(90);
+	m_pixel_edit->setValidator(new QDoubleValidator(0, 1e9, 12, m_pixel_edit));
+	m_mag_edit = new QLineEdit(azw);
+	m_mag_edit->setPlaceholderText("e.g. 20");
+	m_mag_edit->setMaximumWidth(90);
+	m_mag_edit->setValidator(new QDoubleValidator(0, 1e9, 12, m_mag_edit));
+	m_q_info = new QLabel(azw);
+	m_q_info->setTextInteractionFlags(Qt::TextSelectableByMouse);
+	qh->addWidget(m_q_phys_box);
+	qh->addWidget(m_pixel_edit);
+	qh->addWidget(new QLabel("\u00b5m, magnification", azw));
+	qh->addWidget(m_mag_edit);
+	qh->addWidget(m_q_info, 1);
+	azv->addLayout(qh);
+	QHBoxLayout *azl = new QHBoxLayout;
+	azv->addLayout(azl, 1);
 	QSplitter *azs = new QSplitter(Qt::Horizontal, azw);
 	azl->addWidget(azs);
 	QWidget *lists = new QWidget(azs);
@@ -255,6 +280,14 @@ results_view::results_view(QWidget *parent) : QWidget(parent)
 	for (QCheckBox *b : { m_logx_lag, m_logy_lag }) connect(b, &QCheckBox::toggled, this, [this]() { draw_vs_lag(); });
 	for (QCheckBox *b : { m_logx_q, m_logy_q }) connect(b, &QCheckBox::toggled, this, [this]() { draw_vs_q(); });
 	connect(m_spec_log_box, &QCheckBox::toggled, this, [this](bool on) { set_spectrum_log(on); });
+	auto q_edited = [this]() {
+		if (m_updating) return;
+		const bool want = m_q_phys_box->isChecked();
+		set_q_physical(want, m_pixel_edit->text().toDouble(), m_mag_edit->text().toDouble());
+	};
+	connect(m_q_phys_box, &QCheckBox::toggled, this, q_edited);
+	connect(m_pixel_edit, &QLineEdit::editingFinished, this, q_edited);
+	connect(m_mag_edit, &QLineEdit::editingFinished, this, q_edited);
 	connect(m_means_int_box, &QCheckBox::toggled, this, [this](bool on) { if (!set_means_as_intensity(on)) { m_means_int_box->blockSignals(true); m_means_int_box->setChecked(false); m_means_int_box->blockSignals(false); } });
 	clear_views();
 	m_info->setText("open the output folder of a run (it opens by itself after a successful run)");
@@ -273,6 +306,8 @@ void results_view::clear_views()
 	m_spec_disp.clear();
 	m_spec_lag = -1;
 	m_npix = 0;
+	m_side = 0;
+	m_q_phys = false;
 	for (qtfigure::figure *f : { m_vs_lag, m_vs_q, m_means_fig }) { f->clear_plots(); f->refresh(); }
 	m_spec_fig->unbind();
 	m_spec_fig->refresh();
@@ -281,6 +316,7 @@ void results_view::clear_views()
 	m_tseq_table->setRowCount(0);
 	m_log_table->setRowCount(0);
 	m_spec_info->clear();
+	update_q_panel();
 	m_means_info->clear();
 }
 
@@ -339,8 +375,20 @@ bool results_view::open(const QString &folder, const QString &base_in)
 		// image size for the means as intensities
 		for (const dmf::log_entry &e : m_log)
 			if (e.key == "image_size" && e.values.size() >= 2)
-				m_npix = QString::fromStdString(e.values[0]).toDouble() * QString::fromStdString(e.values[1]).toDouble();
+			{
+				const double a = QString::fromStdString(e.values[0]).toDouble(), b = QString::fromStdString(e.values[1]).toDouble();
+				m_npix = a * b;
+				if (a == b && a > 0) m_side = (int)(a);   // azimuthal averages: square images only
+			}
 	}
+	// image side for q without a log: the spectrum files are dimy/2 x dimx
+	if (m_side == 0 && !m_set.spectra.isEmpty())
+	{
+		dmf::matrix sp;
+		std::string e2;
+		if (dmf::read_mat_file(m_set.spectra.first().toStdString(), sp, e2) && sp.cols == 2 * sp.rows && sp.cols > 0) m_side = (int)(sp.cols);
+	}
+	load_q_settings();
 	QString text = "<b>" + QDir::toNativeSeparators(m_set.folder).toHtmlEscaped() + "/" + base.toHtmlEscaped() + "_...</b>: " + info.join(", ");
 	if (!m_set.incomplete.isEmpty())
 		text += QString("<br><span style='color:#9a5800'>%1 incomplete file(s) (.part / _partial.tmp: a run in progress, or a run "
@@ -424,7 +472,7 @@ void results_view::fill_lists()
 	{
 		for (int q = 0; q < (int)(m_azh.cols); ++q)
 		{
-			QListWidgetItem *it = new QListWidgetItem(QString("q bin %1").arg(q), m_q_list);
+			QListWidgetItem *it = new QListWidgetItem(q_label(q), m_q_list);
 			it->setData(Qt::UserRole, q);
 			it->setFlags(it->flags() | Qt::ItemIsUserCheckable);
 			it->setCheckState(m_sel_q.contains(q) ? Qt::Checked : Qt::Unchecked);
@@ -472,6 +520,7 @@ void results_view::set_selected_lags(const QList<int> &lags)
 void results_view::toggle_q_near(double q)
 {
 	if (!m_azh_ok || !std::isfinite(q)) return;
+	if (m_q_phys && q_step() > 0) q /= q_step();   // x of the plot in rad/um -> bin
 	const int k = std::max(0, std::min((int)(m_azh.cols) - 1, (int)(std::lround(q))));
 	QList<int> s = m_sel_q;
 	if (s.contains(k)) s.removeAll(k); else s << k;
@@ -522,7 +571,7 @@ void results_view::draw_vs_lag()
 		{
 			std::vector<double> x, y;
 			for (std::uint64_t m = 0; m < m_azh.rows; ++m) { x.push_back((double)(m)); y.push_back(m_azh.at(m, (std::uint64_t)(q))); }
-			m_vs_lag->plot(make_curve(x, y, lx, ly, "q bin " + std::to_string(q)));
+			m_vs_lag->plot(make_curve(x, y, lx, ly, q_label(q).toStdString()));
 		}
 		m_vs_lag->set_log_x(lx);
 		m_vs_lag->set_log_y(ly);
@@ -544,18 +593,113 @@ void results_view::draw_vs_q()
 		for (int m : m_sel_lag)
 		{
 			std::vector<double> x, y;
-			for (std::uint64_t q = 0; q < m_azh.cols; ++q) { x.push_back((double)(q)); y.push_back(m_azh.at((std::uint64_t)(m), q)); }
+			for (std::uint64_t q = 0; q < m_azh.cols; ++q) { x.push_back(q_of_bin((int)(q))); y.push_back(m_azh.at((std::uint64_t)(m), q)); }
 			m_vs_q->plot(make_curve(x, y, lx, ly, "lag " + std::to_string(m)));
 		}
 		m_vs_q->set_log_x(lx);
 		m_vs_q->set_log_y(ly);
 	}
-	m_vs_q->get_axes().xlabel = "q bin (index of the radial bin)";
+	m_vs_q->get_axes().xlabel = m_q_phys ? QString("q = 2\u03c0 k M / (N p) (rad/\u00b5m)").toStdString()
+	                                     : std::string("q bin k (index of the radial bin: |k| in [k-1/2, k+1/2) FFT index units)");
 	m_vs_q->get_axes().ylabel = "azimuthal average";
 	m_vs_q->get_axes().title = (m_set.base + "_dinamics.mat vs q").toStdString();
 	m_vs_q->refresh();
 	m_vs_q->reset_view();
 	m_vs_q->refresh();
+}
+
+//------------------------------------------------------------------------------------------------
+// q axis
+
+double results_view::q_step() const
+{
+	if (!m_q_phys || m_side <= 0 || m_pixel_um <= 0 || m_magnification <= 0) return 0;
+	const double two_pi = 6.283185307179586476925286766559;
+	return two_pi * m_magnification / ((double)(m_side) * m_pixel_um);
+}
+
+double results_view::q_of_bin(int k) const
+{
+	const double s = q_step();
+	return (s > 0) ? s * (double)(k) : (double)(k);
+}
+
+QString results_view::q_label(int k) const
+{
+	if (q_step() > 0) return QString("q bin %1 (q = %2 /\u00b5m)").arg(k).arg(q_of_bin(k), 0, 'g', 4);
+	return QString("q bin %1").arg(k);
+}
+
+QString results_view::q_axis_text() const
+{
+	if (m_side <= 0) return "image side unknown (no image_size in the log, no spectrum file): q as bin index";
+	if (q_step() > 0)
+		return QString("q = 2\u03c0 k M / (N p), N = %1 px: \u0394q = %2 rad/\u00b5m per bin").arg(m_side).arg(q_step(), 0, 'g', 5);
+	return QString("bin index k (N = %1 px; give p and M for q = 2\u03c0 k M / (N p))").arg(m_side);
+}
+
+static QString q_settings_key(const QString &folder)
+{
+	const QString canon = QFileInfo(folder).canonicalFilePath();
+	return "results_q/" + QString::fromLatin1(QCryptographicHash::hash((canon.isEmpty() ? folder : canon).toUtf8(),
+		QCryptographicHash::Sha1).toHex());
+}
+
+void results_view::load_q_settings()
+{
+	QSettings s;
+	const QString key = q_settings_key(m_set.folder);
+	m_pixel_um = s.value(key + "/pixel_size_um", 0.0).toDouble();
+	m_magnification = s.value(key + "/magnification", 0.0).toDouble();
+	m_q_phys = s.value(key + "/physical", false).toBool() && m_side > 0 && m_pixel_um > 0 && m_magnification > 0;
+	update_q_panel();
+}
+
+void results_view::save_q_settings()
+{
+	if (m_set.folder.isEmpty()) return;
+	QSettings s;
+	const QString key = q_settings_key(m_set.folder);
+	s.setValue(key + "/folder", m_set.folder);
+	s.setValue(key + "/pixel_size_um", m_pixel_um);
+	s.setValue(key + "/magnification", m_magnification);
+	s.setValue(key + "/physical", m_q_phys);
+}
+
+void results_view::update_q_panel()
+{
+	const bool was = m_updating;
+	m_updating = true;
+	m_q_phys_box->setChecked(m_q_phys);
+	m_q_phys_box->setEnabled(m_side > 0);
+	m_pixel_edit->setText(m_pixel_um > 0 ? QString::number(m_pixel_um, 'g', 12) : QString());
+	m_mag_edit->setText(m_magnification > 0 ? QString::number(m_magnification, 'g', 12) : QString());
+	m_q_info->setText(q_axis_text());
+	m_updating = was;
+}
+
+bool results_view::set_q_physical(bool on, double pixel_size_um, double magnification)
+{
+	// values given are kept (also with the bin axis), so that they can be typed before ticking the box
+	if (pixel_size_um > 0 && std::isfinite(pixel_size_um)) m_pixel_um = pixel_size_um;
+	if (magnification > 0 && std::isfinite(magnification)) m_magnification = magnification;
+	if (on && (m_side <= 0 || !(m_pixel_um > 0) || !(m_magnification > 0)))
+	{
+		const bool redraw = m_q_phys;
+		m_q_phys = false;
+		save_q_settings();
+		update_q_panel();
+		if (redraw) { fill_lists(); draw_vs_lag(); draw_vs_q(); }
+		if (m_side > 0) m_q_info->setText("give a camera pixel size and a magnification > 0 for q in rad/\u00b5m");
+		return false;
+	}
+	m_q_phys = on;
+	save_q_settings();
+	update_q_panel();
+	fill_lists();
+	draw_vs_lag();
+	draw_vs_q();
+	return true;
 }
 
 bool results_view::set_means_as_intensity(bool on)

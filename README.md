@@ -115,7 +115,10 @@ file and starts the same program as a separate process (`diffmicro --progress --
   SIGKILL after the stop timeout (Settings). Runs started from the GUI use `--set start=1` when the file has `start 0`.
 * Results: opened by itself after a successful run, or by hand for older runs (File > Open results folder): azimuthal
   averages versus lag for chosen q bins and versus q for chosen lags (log axes; choose in the lists or double click on
-  the other plot), spectra with a frame player (files read when shown), image DC terms (`_average.vet`, proportional to
+  the other plot); the q axis is the bin index k by default, or q = 2&pi; k M / (N p) in rad/&micro;m when a camera pixel
+  size p (&micro;m) and a magnification M are given above the plots (remembered per results folder by the GUI, not
+  written in `user.txt`; N = image side from the log). Bin k averages the spectrum over |k| in [k - 1/2, k + 1/2) FFT
+  index units, i.e. a pattern of period N/k pixels peaks in bin k (`diffmicro/format/dmf_outputs.h`); spectra with a frame player (files read when shown), image DC terms (`_average.vet`, proportional to
   the image means; optionally converted to mean intensities with the image size of the log), time sequence, log.
   Every figure exports to PNG / SVG / PDF.
 * Remote runs (ssh): the Run page chooses where diffmicro runs, "this computer" or a remote profile (Settings > Remote

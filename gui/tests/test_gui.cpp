@@ -962,6 +962,60 @@ private slots:
 		QVERIFY(rv.fig_means()->get_axes().ylabel.find("proportional to the mean") != std::string::npos);
 	}
 
+	void results_q_axis()
+	{
+		// q axis: bin index by default; q = 2 pi k M / (N p) with a pixel size and a magnification, saved per folder
+		if (!have_data() || !QFileInfo::exists(data_dir() + "/out_tc_cpu/brownian_128_dinamics.mat")) QSKIP("no testdata/out_tc_cpu");
+		QSettings().remove("results_q");
+		const QString dir = fresh_dir("results_q");
+		for (const QString &f : QDir(data_dir() + "/out_tc_cpu").entryList({ "*_dinamics.mat", "*_log.txt" }, QDir::Files))
+			QVERIFY(QFile::copy(data_dir() + "/out_tc_cpu/" + f, dir + "/" + f));
+		results_view rv;
+		rv.resize(1200, 800);
+		QVERIFY(rv.open(dir));
+		QCOMPARE(rv.image_side(), 128);
+		QVERIFY(!rv.q_physical());
+		QCOMPARE(rv.q_of_bin(7), 7.0);
+		QVERIFY(QString::fromStdString(rv.fig_vs_q()->get_axes().xlabel).startsWith("q bin k"));
+		QVERIFY(!rv.set_q_physical(true, 0, 0));   // no values yet
+		QVERIFY(!rv.q_physical());
+		QVERIFY(rv.set_q_physical(true, 6.5, 20));
+		QVERIFY(rv.q_physical());
+		const double step = 2.0 * 3.14159265358979323846 * 20.0 / (128.0 * 6.5);
+		QVERIFY(std::fabs(rv.q_step() - step) < 1e-15);
+		QVERIFY(std::fabs(rv.q_of_bin(10) - 10 * step) < 1e-14);
+		QVERIFY(QString::fromStdString(rv.fig_vs_q()->get_axes().xlabel).contains("rad/"));
+		QVERIFY(rv.q_axis_text().contains("N = 128 px"));
+		// double click position in rad/um -> nearest bin
+		const QList<int> before = rv.selected_q();
+		const int k = before.contains(9) ? 11 : 9;
+		rv.toggle_q_near(rv.q_of_bin(k) + 0.3 * step);
+		QVERIFY(rv.selected_q().contains(k));
+		// remembered for this folder, not for another one
+		results_view rv2;
+		QVERIFY(rv2.open(dir));
+		QVERIFY(rv2.q_physical());
+		QVERIFY(std::fabs(rv2.q_step() - step) < 1e-15);
+		results_view rv3;
+		QVERIFY(rv3.open(data_dir() + "/out_tc_cpu"));
+		QVERIFY(!rv3.q_physical());
+		// back to bins; the values stay
+		QVERIFY(rv2.set_q_physical(false));
+		results_view rv4;
+		QVERIFY(rv4.open(dir));
+		QVERIFY(!rv4.q_physical());
+		QVERIFY(rv4.set_q_physical(true));   // stored p and M
+		QVERIFY(std::fabs(rv4.q_step() - step) < 1e-15);
+		// no log and no spectra: N unknown, bins only
+		QFile::remove(dir + "/brownian_128_log.txt");
+		results_view rv5;
+		QVERIFY(rv5.open(dir));
+		QCOMPARE(rv5.image_side(), 0);
+		QVERIFY(!rv5.q_physical());
+		QVERIFY(!rv5.set_q_physical(true, 6.5, 20));
+		QDir(dir).removeRecursively();
+	}
+
 	void results_incomplete_and_bases()
 	{
 		if (!have_data() || !QFileInfo::exists(data_dir() + "/out_tc_cpu/brownian_128_dinamics.mat")) QSKIP("no testdata/out_tc_cpu");

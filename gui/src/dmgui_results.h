@@ -4,6 +4,16 @@ dmgui_results.h: the results viewer. Reads the output files of a run with the di
 (dmf_outputs.h) and shows them in qtfigure figures: azimuthal averages versus lag for chosen q and versus q for
 chosen lags (log axes), spectra as images with a frame player over the lags (each file read when shown), image means
 (DC convention, see dmf_outputs.h), time sequence and log. Files under construction (.part) are not read.
+
+q axis. Column k of <name>_dinamics.mat (k = 0 .. dimr-1) is the azimuthal average over the wavevectors whose modulus,
+in FFT index units, lies in [k - 1/2, k + 1/2) (cpp-routine/angular_integ.h: each pixel (kx, ky) of the folded
+quarter spectrum is shared between the rings round(|k|) - 1, round(|k|), round(|k|) + 1 by sub-pixel areas;
+angular_avg.cpp folds +kx and -kx of the half-plane spectrum, radial_storage_lut.cpp keeps |k| < frequency_max). An
+FFT index k of an N x N image with pixels of size dx in the sample plane is the wavevector
+    q_k = 2 pi k / (N dx),   dx = camera pixel size / magnification,
+so bin k is q_k = 2 pi k M / (N p) (p in micrometres -> q in rad/um). The default axis is the bin index k; with a pixel
+size and a magnification given in the Azimuthal averages tab (GUI-only, remembered per results folder, not in user.txt)
+the axis is q_k. N is image_size of the log (azimuthal averages exist for square images only).
 */
 #ifndef DMGUI_RESULTS_H
 #define DMGUI_RESULTS_H
@@ -83,6 +93,20 @@ public:
 	/*!image means shown as mean intensities (value * 65536 / sqrt(Npix)); needs the image size of the log*/
 	bool set_means_as_intensity(bool on);
 
+	/*!q axis in physical units (see the file comment): camera pixel size p (micrometres) and magnification M, both > 0,
+	saved for the folder of the results (positive values are kept also with on false, or when the other one is missing).
+	false (bin index) if p or M is not known and positive, or the image side N is unknown. on false: the bin index.*/
+	bool set_q_physical(bool on, double pixel_size_um = 0, double magnification = 0);
+	bool q_physical() const { return m_q_phys; }
+	/*!image side N (pixels) used for q, 0 if unknown*/
+	int image_side() const { return m_side; }
+	/*!q of bin k: 2 pi k M / (N p) with the physical axis, else k*/
+	double q_of_bin(int k) const;
+	/*!rad/um per bin with the physical axis, 0 otherwise*/
+	double q_step() const;
+	/*!text of the q axis panel (formula and step)*/
+	QString q_axis_text() const;
+
 	qtfigure::figure *fig_vs_lag() const { return m_vs_lag; }
 	qtfigure::figure *fig_vs_q() const { return m_vs_q; }
 	qtfigure::figure *fig_spectrum() const { return m_spec_fig; }
@@ -99,6 +123,10 @@ private:
 	void draw_means();
 	void fill_tables();
 	void sync_list(QListWidget *list, const QList<int> &sel);
+	void load_q_settings();
+	void save_q_settings();
+	void update_q_panel();
+	QString q_label(int k) const;
 
 	results_set m_set;
 	QString m_error;
@@ -114,6 +142,9 @@ private:
 	bool m_spec_log = true;
 	bool m_means_intensity = false;
 	double m_npix = 0;
+	int m_side = 0;
+	bool m_q_phys = false;
+	double m_pixel_um = 0, m_magnification = 0;
 	bool m_updating = false;
 
 	QLineEdit *m_folder = nullptr;
@@ -123,6 +154,9 @@ private:
 	QListWidget *m_q_list = nullptr, *m_lag_list = nullptr;
 	QCheckBox *m_logx_lag = nullptr, *m_logy_lag = nullptr, *m_logx_q = nullptr, *m_logy_q = nullptr;
 	QCheckBox *m_spec_log_box = nullptr, *m_means_int_box = nullptr;
+	QCheckBox *m_q_phys_box = nullptr;
+	QLineEdit *m_pixel_edit = nullptr, *m_mag_edit = nullptr;
+	QLabel *m_q_info = nullptr;
 	QLabel *m_spec_info = nullptr, *m_means_info = nullptr;
 	qtfigure::figure *m_vs_lag = nullptr, *m_vs_q = nullptr, *m_spec_fig = nullptr, *m_means_fig = nullptr;
 	QTableWidget *m_tseq_table = nullptr, *m_log_table = nullptr;
