@@ -38,7 +38,7 @@ bool comp_radial_storage_lut_struct(radial_storage_lut_struct &f1, radial_storag
 void radial_lut_prepare_vet(INDEX dimx, INDEX dimy, std::vector<radial_storage_lut_struct> &vet)
 {
 	INDEX ii, dim;
-	__int64 i, j;
+	SIGNED_INDEX i, j;
 	double rr;
 
 	dim = dimx*dimy;

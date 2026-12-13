@@ -5,10 +5,18 @@
 
 #pragma once
 
+#ifdef _WIN32
 #include "targetver.h"
+#include <tchar.h>
+#endif
 
 #include <stdio.h>
-#include <tchar.h>
+/*! Directory separator of the host operating system */
+#ifdef _WIN32
+#define DIFFMICRO_PATH_SEP '\\'
+#else
+#define DIFFMICRO_PATH_SEP '/'
+#endif
 
 
 

@@ -81,7 +81,7 @@ void short_to_real_with_gain_cpu(INDEX nth, INDEX dim, unsigned short vets[], FF
 	std::thread** th;
 	th = new std::thread * [nth];
 
-	d = div((long long)dim, nth);
+	d = std::lldiv((long long)dim, (long long)nth);
 
 	// starting all threads
 	for (i = 0; i < nth; ++i)
@@ -112,7 +112,7 @@ void complex_to_complex_with_gain_cpu(INDEX nth, INDEX dim, FFTW_COMPLEX vets[],
 	std::thread** th;
 	th = new std::thread * [nth];
 
-	d = div((long long)dim, nth);
+	d = std::lldiv((long long)dim, (long long)nth);
 
 	// starting all threads
 	for (i = 0; i < nth; ++i)
@@ -142,7 +142,7 @@ void complex_to_real_with_gain_cpu(INDEX nth, INDEX dim, FFTW_COMPLEX vets[], FF
 	std::thread** th;
 	th = new std::thread * [nth];
 
-	d = div((long long)dim, nth);
+	d = std::lldiv((long long)dim, (long long)nth);
 
 	// starting all threads
 	for (i = 0; i < nth; ++i)
@@ -300,7 +300,7 @@ void timeseries_analysis_cpu(INDEX nth)
 	std::thread** th;
 	th = new std::thread * [nth];
 
-	d = div((long long)(s_time_series.numerosity), nth);
+	d = std::lldiv((long long)(s_time_series.numerosity), (long long)(nth));
 
 	// starting all threads
 	// note that of memory areas dev_fft_time_cpu and dev_corr_cpu there are only as many as threads to be started!
@@ -359,7 +359,7 @@ void diff_power_spectrum_to_avg_cpu(INDEX nth, INDEX dim, FFTW_COMPLEX min[], FF
 	std::thread** th;
 	th = new std::thread * [nth];
 
-	d = div((long long)dim, nth);
+	d = std::lldiv((long long)dim, (long long)nth);
 
 	// starting all threads
 	for (i = 0; i < nth; ++i)

@@ -155,7 +155,7 @@
     <ClInclude Include="cpp-routine\dir.h">
       <Filter>Header Files\cpp-routine</Filter>
     </ClInclude>
-    <ClInclude Include="cpp-routine\dirent.h">
+    <ClInclude Include="cpp-routine\win_dirent.h">
       <Filter>Header Files\cpp-routine</Filter>
     </ClInclude>
     <ClInclude Include="cpp-routine\global_define.h">

@@ -34,7 +34,7 @@ This file is part of diffmicro.
 
 void(*handle_on_matrix_callback_F2_paralize_save)(int *x, double *xx, void *fig) = NULL;
 
-std::string snapshot_folder(".\\");
+std::string snapshot_folder(std::string(".") + DIFFMICRO_PATH_SEP);
 unsigned int snapshot_sequential_number(0);
 
 int refresh_idle(int key)

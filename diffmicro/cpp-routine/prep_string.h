@@ -31,6 +31,7 @@ This file is part of diffmicro.
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <cstring>
 #include <vector>
 
 /*

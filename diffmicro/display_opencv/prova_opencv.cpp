@@ -64,7 +64,7 @@ int main(int argc, char** argv)
 	int i,j, dim;
 	float r, g, b;
 
-	image_read = cv::imread(filename.c_str(), CV_LOAD_IMAGE_COLOR);   // Read the file
+	image_read = cv::imread(filename.c_str(), cv::IMREAD_COLOR);   // Read the file
 
 	if (!image_read.data)                              // Check for invalid input
 	{

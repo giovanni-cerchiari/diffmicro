@@ -39,7 +39,9 @@ This functions and classes are written for diffmicro.exe application.
 #include "power_spectra.h"
 #include "diffmicro_display.h"
 #include "radial_storage_lut.h"
-#include<Engine.h>
+#ifdef DIFFMICRO_WITH_MATLAB
+#include <engine.h>
+#endif
 
 fifo_min::fifo_min()
 {
@@ -427,8 +429,17 @@ bool calc_power_spectra(INDEX dimy, INDEX dimx)
 }
 
 void plot_dynamics(INDEX dimx){
-
+#ifndef DIFFMICRO_WITH_MATLAB
+	// plotting is delegated to the MATLAB engine, which is an optional dependency
+	std::cout << "MATLAB support not compiled in: azimuthal averages written to " << useri.azimuthal_avg_filename << std::endl;
+	return;
+#else
 	Engine* m_Engine = engOpen(NULL);
+	if (NULL == m_Engine)
+	{
+		std::cerr << "MATLAB engine could not be started: plot skipped" << std::endl;
+		return;
+	}
 	int d = (int)dimx;
 	int fr = (int)useri.frequency_max;
 	std::string pp = useri.azimuthal_avg_filename;
@@ -466,7 +477,7 @@ void plot_dynamics(INDEX dimx){
 	engEvalString(m_Engine, "hold on;");
 	engEvalString(m_Engine, "n = 2;");
 	engEvalString(m_Engine, "while (n <= dimazh(2) / 4) loglog(xx, (azhavgs(left:right, n)), 'k');loglog(xx, (azhavgs(left:right, n + 1)), 'r');loglog(xx, (azhavgs(left:right, n + 2)), 'g');loglog(xx, (azhavgs(left:right, n + 3)), 'b');n = n + 4;end");
-
+#endif
 }
 
 void calc_power_spectra_fifo(INDEX nimages, INDEX &useri_dist_max, STORE_REAL* image_mean, INDEX &dimr, unsigned int* power_spectra_avg_counter, STORE_REAL* ram_power_spectra, MY_REAL* azh_avgs)

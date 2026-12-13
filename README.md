@@ -27,6 +27,17 @@ External dependencies dlls should be placed either in the working directory of t
 **Build**
 A build of the program can be found in folder "bin" . The program was built with Visual Studio 2013 tools (v120) for x64 hardware (https://visualstudio.microsoft.com/vs/older-downloads/).
 
+**Build on Linux (CMake)**
+Requirements: a CUDA toolkit (10.2 or newer, tested target up to CUDA 13), FFTW3, OpenCV (3 or 4) and CMake >= 3.18.
+On Debian/Ubuntu: `apt install cmake nvidia-cuda-toolkit libfftw3-dev libopencv-dev`.
+```
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j
+./build/diffmicro path/to/user.txt
+```
+The final plot through the MATLAB engine is optional: enable it with `-DDIFFMICRO_WITH_MATLAB=ON`.
+On Linux the screen size used to place the windows is read from the environment variables `DIFFMICRO_SCREEN_WIDTH` and `DIFFMICRO_SCREEN_HEIGHT` (default 1920x1080).
+
 **Input** 
 The input image should be sequentially named (ex: image_0000, image_0001... image_0010, ...) and placed into the same folder with no other file. Accepted image types are TIFF, PNG, JPG. The maximum bit depth accepted is 16-bit. Above 16-bit depth the behaviour of the program is undefined.
 

@@ -26,7 +26,6 @@ This file is part of diffmicro.
 #include <cuda.h>
 #include <cuda_runtime.h>
 #include <cufft.h>
-#include <cuda_texture_types.h>
 
 #include <iostream>
 

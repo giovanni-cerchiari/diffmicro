@@ -26,6 +26,17 @@ This file is part of diffmicro.
 
 cudaDeviceProp deviceProp;
 
+/*!
+Reads an integer device attribute. Used instead of cudaDeviceProp fields that were
+deprecated and then removed in CUDA 13 (clockRate, computeMode, deviceOverlap, kernelExecTimeoutEnabled).
+*/
+static int cuda_device_attribute(cudaDeviceAttr attr, int device)
+{
+	int value = 0;
+	if (cudaSuccess != cudaDeviceGetAttribute(&value, attr, device)) value = -1;
+	return value;
+}
+
 int cutGetMaxGflopsDeviceId() 
 { 
 	int current_device = 0, sm_per_multiproc = 0; 
@@ -62,7 +73,7 @@ int cutGetMaxGflopsDeviceId()
 			sm_per_multiproc = arch_cores_sm[2]; 
 		} 
 
-		int compute_perf = deviceProp.multiProcessorCount * sm_per_multiproc * deviceProp.clockRate; 
+		int compute_perf = deviceProp.multiProcessorCount * sm_per_multiproc * cuda_device_attribute(cudaDevAttrClockRate, current_device); 
 		if( compute_perf > max_compute_perf )
 		{ 
 			// If we find GPU of SM major > 2, search only these 
@@ -83,7 +94,7 @@ int cutGetMaxGflopsDeviceId()
 	} 
 	++current_device; 
 	} 
-		cudaGetDeviceProperties(&deviceProp, max_compute_perf); 
+		cudaGetDeviceProperties(&deviceProp, max_perf_device); 
 		printf("\nDevice %d: \"%s\"\n", max_perf_device, deviceProp.name); 
 		printf("Compute Capability : %d.%d\n", deviceProp.major, deviceProp.minor);
 
@@ -94,20 +105,22 @@ int cutGetMaxGflopsDeviceId()
 
 void cuda_print_device_prop()
 {
+	int device = 0;
+	cudaGetDevice(&device);
 	std::cout <<"---------------------------------------------"<<std::endl;
 	std::cout <<"CUDA DEVICE PROPERTIES"<<std::endl<<std::endl;
 	// 	Device can map host memory with cudaHostAlloc/cudaHostGetDevicePointer.
 	std::cout <<"canMapHostMemory = "<<deviceProp.canMapHostMemory<<std::endl;
 	// Clock frequency in kilohertz.
-	std::cout <<"clockRate [KHz] = "<<deviceProp.clockRate<<std::endl;
+	std::cout <<"clockRate [KHz] = "<<cuda_device_attribute(cudaDevAttrClockRate, device)<<std::endl;
  // Compute mode (See cudaComputeMode).
-	std::cout <<"computeMode = "<<deviceProp.computeMode<<std::endl;
+	std::cout <<"computeMode = "<<cuda_device_attribute(cudaDevAttrComputeMode, device)<<std::endl;
  // Device can concurrently copy memory and execute a kernel.
-	std::cout <<"deviceOverlap = "<<deviceProp.deviceOverlap<<std::endl;
+	std::cout <<"deviceOverlap = "<<cuda_device_attribute(cudaDevAttrGpuOverlap, device)<<std::endl;
  // Device is integrated as opposed to discrete.	
 	std::cout <<"integrated = "<<deviceProp.integrated<<std::endl;
  // Specified whether there is a run time limit on kernels.	
-	std::cout <<"kernelExecTimeoutEnabled = "<<deviceProp.kernelExecTimeoutEnabled<<std::endl;
+	std::cout <<"kernelExecTimeoutEnabled = "<<cuda_device_attribute(cudaDevAttrKernelExecTimeout, device)<<std::endl;
  // Major compute capability.	
 	std::cout <<"major = "<<deviceProp.major<<std::endl;
 	// Maximum size of each dimension of a grid.
@@ -214,7 +227,7 @@ void calc_cuda_exec(INDEX n_total_threads, INDEX ThreadsPerBlock, cuda_exec *exe
 	exec->nth.y = 1;
 	exec->nth.z = 1;
 
-	d = div((long long)(n_total_threads), ThreadsPerBlock);
+	d = std::lldiv((long long)(n_total_threads), (long long)(ThreadsPerBlock));
 
 	// if there is remanence or not
 	if (0 == d.rem)

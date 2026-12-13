@@ -49,7 +49,7 @@ window_history_opencv::window_history_opencv()
 	xx_onclick = &(xx[4]);
 	xx_onrelease = &(xx[6]);
 //	if (useri.display_status==DIFFMICRO_GRAPH_ON)
-		cv::namedWindow(name, CV_WINDOW_NORMAL | CV_WINDOW_KEEPRATIO | CV_GUI_EXPANDED);
+		cv::namedWindow(name, cv::WINDOW_NORMAL | cv::WINDOW_KEEPRATIO | cv::WINDOW_GUI_EXPANDED);
 
 	dimx_panel = 200;
 	dimy_panel = 1000;
@@ -61,7 +61,7 @@ window_history_opencv::window_history_opencv()
 		paneldatai = (unsigned char*)(&(panel.data[i]));
 		paneldatai[0] = 0;
 	}
-	cv::cvtColor(panel, panel, CV_GRAY2RGB);
+	cv::cvtColor(panel, panel, cv::COLOR_GRAY2RGB);
 
 	cv::setMouseCallback(name, window_history_opencv::callback_mouse, (void *)(active_figure));
 
@@ -86,7 +86,7 @@ void window_history_opencv::resize_window(unsigned int display_dimx, unsigned in
 		paneldatai = (unsigned char*)(&panel.data[i]);
 		paneldatai[0] = 0;
 	}
-	cv::cvtColor(panel, panel, CV_GRAY2RGB);
+	cv::cvtColor(panel, panel, cv::COLOR_GRAY2RGB);
 }
 
 void window_history_opencv::move_window(int x, int y)
@@ -176,7 +176,7 @@ void window_history_opencv::show(window_display_opencv &fig)
 	{
 		pbegin.y = (int)( (float)(i)     *step);
 		pend.y   = (int)(((float)(i)+0.9)*step);
-		cv::rectangle(panel, pbegin, pend, *((*it)->color), CV_FILLED);
+		cv::rectangle(panel, pbegin, pend, *((*it)->color), cv::FILLED);
 
 		ptext.x = (pbegin.x + pend.x) / 9;
 		ptext.y = (pbegin.y + pend.y) / 2;

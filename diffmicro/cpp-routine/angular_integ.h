@@ -32,6 +32,7 @@ This file is part of diffmicro.
 #include <cstdlib>
 #include <cstdio>
 #include <cmath>
+#include <cstring>
 
 /*!
 this functor calculates the angular integral of a square matrix from (0,0) corner.

@@ -48,7 +48,7 @@ void trackbar_opencv::draw(cv::Mat &mat)
 	begin.y = (int)(x[1] * (float)(mat.rows));
 	end.x = (int)(x[2] * (float)(mat.cols));
 	end.y = (int)(x[3] * (float)(mat.rows));
-	cv::rectangle(mat, begin, end, color[0], CV_FILLED, 8, 0);
+	cv::rectangle(mat, begin, end, color[0], cv::FILLED, 8, 0);
 	
 	step = (x[2] - x[0]) / (float)(value[0] + 1);
 	dim = value.size();
@@ -56,7 +56,7 @@ void trackbar_opencv::draw(cv::Mat &mat)
 	{
 		begin.x = (int)(((float)(value[i]    )*step + x[0]) * (float)(mat.cols));
 		end.x   = (int)(((float)(value[i] + 1)*step + x[0]) * (float)(mat.cols));
-		cv::rectangle(mat, begin, end, color[i], CV_FILLED, 8, 0);
+		cv::rectangle(mat, begin, end, color[i], cv::FILLED, 8, 0);
 	}
 	
 

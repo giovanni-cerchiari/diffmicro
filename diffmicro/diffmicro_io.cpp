@@ -265,6 +265,8 @@ bool diffmicro_user_interface::prep_file_list(std::string path, std::vector<std:
 		{
 			return false;
 		}
+	// the file names are appended to path: make sure it ends with a directory separator
+	if (0 < path.size() && DIFFMICRO_PATH_SEP != path[path.size() - 1]) path.push_back(DIFFMICRO_PATH_SEP);
 
 	//sort(list_file_tmp.begin(), list_file_tmp.end(), comp_str);
 
@@ -341,7 +343,7 @@ bool load_image(std::string &filename, INDEX &dimy, INDEX &dimx, bool read_im, u
 	}
 	else {
 		if (Binary != 1) {*/
-			img_cv = cv::imread(filename, CV_LOAD_IMAGE_ANYDEPTH);
+			img_cv = cv::imread(filename, cv::IMREAD_ANYDEPTH);
 
 			if (!img_cv.data)                              // Check for invalid input
 			{
@@ -384,7 +386,7 @@ void diffmicro_user_interface::resize_window(unsigned int display_dimx, unsigned
 		panel_data_i_uc = (unsigned char*)(&(panel.data[i]));
 		panel_data_i_uc[0] = 0;
 	}
-	cv::cvtColor(panel, panel, CV_GRAY2RGB);
+	cv::cvtColor(panel, panel, cv::COLOR_GRAY2RGB);
 }
 
 void diffmicro_user_interface::move_window(int x, int y)

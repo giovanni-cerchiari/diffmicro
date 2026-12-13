@@ -43,7 +43,7 @@ window_control_opencv::window_control_opencv()
 	xx_onclick = &(xx[4]);
 	xx_onrelease = &(xx[6]);
 //	if (useri.display_status==DIFFMICRO_GRAPH_ON)
-		cv::namedWindow(name, CV_WINDOW_NORMAL | CV_WINDOW_KEEPRATIO | CV_GUI_EXPANDED);
+		cv::namedWindow(name, cv::WINDOW_NORMAL | cv::WINDOW_KEEPRATIO | cv::WINDOW_GUI_EXPANDED);
 
 	dimx_panel = 800;
 	dimy_panel = 300;
@@ -54,7 +54,7 @@ window_control_opencv::window_control_opencv()
 		paneldatai = (unsigned char*)(&panel.data[i]);
 		paneldatai[0] = 0;
 	}
-	cv::cvtColor(panel, panel, CV_GRAY2RGB);
+	cv::cvtColor(panel, panel, cv::COLOR_GRAY2RGB);
 
 	cv::setMouseCallback(name,		window_control_opencv::callback_mouse, (void *)(active_figure));
 
@@ -80,7 +80,7 @@ void window_control_opencv::resize_window(unsigned int display_dimx, unsigned in
 		//(unsigned char)(panel.data[i]) = 0;
 		paneldatai[0] = 0;
 	}
-	cv::cvtColor(panel, panel, CV_GRAY2RGB);
+	cv::cvtColor(panel, panel, cv::COLOR_GRAY2RGB);
 }
 
 void window_control_opencv::move_window(int x, int y)

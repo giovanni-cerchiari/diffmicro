@@ -48,7 +48,7 @@ window_display_opencv::window_display_opencv(std::string _name)
 
 	id = 0;
 	this->init();
-	cv::namedWindow(name, CV_WINDOW_AUTOSIZE | CV_WINDOW_KEEPRATIO | CV_GUI_EXPANDED);// Create a window for display.
+	cv::namedWindow(name, cv::WINDOW_AUTOSIZE | cv::WINDOW_KEEPRATIO | cv::WINDOW_GUI_EXPANDED);// Create a window for display.
 	cv::setMouseCallback(name, mouse_opencv::mouse_opencv_callback, (void *)(this));
 }
 
@@ -200,7 +200,7 @@ void window_display_opencv::show()
 	case 1:
 		control[ID_BUTTON_COLORMAP]->get_value(&flg_colormap);
 		if (true == flg_colormap) cv::applyColorMap(image_display[0], image_display_color, colormap);
-		else                       cv::cvtColor(image_display[0], image_display_color, CV_GRAY2RGB);
+		else                       cv::cvtColor(image_display[0], image_display_color, cv::COLOR_GRAY2RGB);
 
 		break;
 	case 2:
@@ -217,8 +217,8 @@ void window_display_opencv::show()
 		}
 		else
 		{
-		//	cv::cvtColor(image_display[0], image_display_color, CV_GRAY2RGB);
-			cv::applyColorMap(image_display[0], image_display_color, CV_GRAY2RGB);
+		//	cv::cvtColor(image_display[0], image_display_color, cv::COLOR_GRAY2RGB);
+			cv::applyColorMap(image_display[0], image_display_color, cv::COLOR_GRAY2RGB);
 			
 			for (i = 0; i < dim; ++i)
 			{
@@ -230,7 +230,7 @@ void window_display_opencv::show()
 		}
 		break;
 	case 3:
-		cv::cvtColor(image_display[0], image_display_color, CV_GRAY2RGB);
+		cv::cvtColor(image_display[0], image_display_color, cv::COLOR_GRAY2RGB);
 
 		for (i = 0; i < dim; ++i)
 		{
@@ -239,7 +239,7 @@ void window_display_opencv::show()
 		}
 		break;
 	default:
-		cv::cvtColor(image_display[0], image_display_color, CV_GRAY2RGB);
+		cv::cvtColor(image_display[0], image_display_color, cv::COLOR_GRAY2RGB);
 		break;
 	}
 

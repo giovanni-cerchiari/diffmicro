@@ -38,7 +38,17 @@ This file is part of diffmicro.
 #include <vector>
 #include <list>
 
-#include "dirent.h"
+#ifdef _WIN32
+// bundled Win32 implementation of the POSIX directory API (Toni Ronkko)
+#include "win_dirent.h"
+#else
+// POSIX systems: the bundled implementation uses prefixed names, map them to the system API
+#include <dirent.h>
+#define dirent_opendir opendir
+#define dirent_readdir readdir
+#define dirent_closedir closedir
+#define dirent_rewinddir rewinddir
+#endif
 
 /*!
  this function list the subdirectories and the files contained in the directory whose path is path

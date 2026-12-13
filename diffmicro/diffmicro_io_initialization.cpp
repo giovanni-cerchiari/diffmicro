@@ -148,7 +148,7 @@ void diffmicro_user_interface::initialize()
 	xx_onclick = &(xx[4]);
 	xx_onrelease = &(xx[6]);
 
-	cv::namedWindow(name, CV_WINDOW_AUTOSIZE | CV_WINDOW_KEEPRATIO | CV_GUI_EXPANDED);
+	cv::namedWindow(name, cv::WINDOW_AUTOSIZE | cv::WINDOW_KEEPRATIO | cv::WINDOW_GUI_EXPANDED);
 
 	GetDesktopResolution(dimx_panel, dimy_panel);
 	dimx_panel = (dimx_panel*9) / 10;
@@ -161,7 +161,7 @@ void diffmicro_user_interface::initialize()
 		panel_data_i_uc[0] = 0;
 	}
 
-	cv::cvtColor(panel, panel, CV_GRAY2RGB);
+	cv::cvtColor(panel, panel, cv::COLOR_GRAY2RGB);
 
 	cv::setMouseCallback(name, diffmicro_user_interface::callback_mouse, NULL);
 

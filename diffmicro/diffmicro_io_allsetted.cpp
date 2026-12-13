@@ -31,7 +31,7 @@ This file is part of diffmicro.
 
 #include "stdafx.h"
 #include "diffmicro_io.h"
-#include "dirent.h"
+#include "dir.h"
 
 int diffmicro_user_interface::check_filename_set_box(int check_box_id, int path_id, int filename_id)
 {

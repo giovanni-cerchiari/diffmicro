@@ -97,7 +97,7 @@ void update_with_divrebyramp_cpu(INDEX nth, INDEX dim, FFTW_COMPLEX* in, FFTW_RE
 	std::thread** th;
 	th = new std::thread * [nth];
 
-	d = div((long long)dim, nth);
+	d = std::lldiv((long long)dim, (long long)nth);
 
 	// starting all threads
 	for (i = 0; i < nth; ++i)
@@ -130,7 +130,7 @@ void complex_abs2_cpu(INDEX nth, INDEX dim, FFTW_COMPLEX* in, FFTW_COMPLEX* out)
 	std::thread** th;
 	th = new std::thread * [nth];
 
-	d = div((long long)dim, nth);
+	d = std::lldiv((long long)dim, (long long)nth);
 
 	// starting all threads
 	for (i = 0; i < nth; ++i)
@@ -162,7 +162,7 @@ void gain_complex_cpu(INDEX nth, INDEX dim, FFTW_COMPLEX in[], FFTW_REAL gain, F
 	std::thread** th;
 	th = new std::thread * [nth];
 
-	d = div((long long)dim, nth);
+	d = std::lldiv((long long)dim, (long long)nth);
 
 	// starting all threads
 	for (i = 0; i < nth; ++i)

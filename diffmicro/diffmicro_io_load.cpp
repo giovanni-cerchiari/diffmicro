@@ -429,10 +429,10 @@ bool diffmicro_user_interface::load(std::string file_ui)
 	std::string filename;
 	std::vector< std::string> path_part;
 	INDEX filename_part;
-	if ('\\' != path_power_spectra[path_power_spectra.size() - 1]) path_power_spectra = path_power_spectra + "\\";
+	if (DIFFMICRO_PATH_SEP != path_power_spectra[path_power_spectra.size() - 1]) path_power_spectra = path_power_spectra + DIFFMICRO_PATH_SEP;
 	//if ('\\' != path_temporary[path_temporary.size() - 1]) path_temporary = path_temporary + "\\";
-	if ('\\' != path_input[path_input.size() - 1]) path_input = path_input + "\\";
-	split('\\', path, path_part);
+	if (DIFFMICRO_PATH_SEP != path_input[path_input.size() - 1]) path_input = path_input + DIFFMICRO_PATH_SEP;
+	split(DIFFMICRO_PATH_SEP, path, path_part);
 	filename_part = (INDEX)(path_part.size() - 1);
 	if (0 == path_part[filename_part].size()) --filename_part;
 	filename = path_part[filename_part];

@@ -167,7 +167,9 @@ only the upper half of the averaged power spectra.
 	close_display();
 	delete[] im;
 	close_log();
+#ifdef _WIN32
 	system("pause");
+#endif
 //	delete[] im_default;
 	return 0;
 }

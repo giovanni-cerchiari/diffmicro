@@ -218,7 +218,7 @@
     <ClInclude Include="cpp-routine\correlation_cpu.h" />
     <CudaCompile Include="cpp-routine\cuda_init.h" />
     <ClInclude Include="cpp-routine\dir.h" />
-    <ClInclude Include="cpp-routine\dirent.h" />
+    <ClInclude Include="cpp-routine\win_dirent.h" />
     <ClInclude Include="cpp-routine\global_define.h" />
     <ClInclude Include="cpp-routine\histogram.h" />
     <ClInclude Include="cpp-routine\my_math.h" />
