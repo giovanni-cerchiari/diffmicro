@@ -68,7 +68,8 @@ STORE_REAL *dev_power_spectra_gpu(NULL);
 
 
 
-//! this is the inverse norm of the FFT to have the operation normalized
+//! this is the inverse norm of the FFT to have the operation normalized (1/sqrt(Npix)); the image gain
+//! in image_to_dev_gpu is one_over_fft_norm/65536, as one_over_fft_norm_cpu/65536 in image_to_dev_cpu
 CUFFT_REAL one_over_fft_norm;
 //! CUDA variable necessary to calculate a FFT
 static cufftHandle plan; // file-local: correlation_cpu.cpp has its own "plan" (fftw)
@@ -844,9 +845,10 @@ int image_to_dev_gpu(SIGNED_INDEX ind_fifo, STORE_REAL &mean, unsigned short *im
 
 
 
-	// from image to complex matrix
+	// from image to complex matrix, scaled by g = 1/(sqrt(Npix) * 65536) as in image_to_dev_cpu:
+	// 1/sqrt(Npix) makes the FFT unitary, 1/65536 = 2^-16 (exact) maps 16-bit counts into [0,1)
 	short_to_real_with_gain<<<s_load_image.cexe.nbk, s_load_image.cexe.nth>>>
-		                      (s_load_image.dim ,dev_im_gpu, (CUFFT_REAL)(one_over_fft_norm), dev_fft_gpu);
+		                      (s_load_image.dim ,dev_im_gpu, (CUFFT_REAL)(one_over_fft_norm / 65536.), dev_fft_gpu);
 	cudaDeviceSynchronize();
 	if (true == flg_debug)
 	{
@@ -875,7 +877,9 @@ int image_to_dev_gpu(SIGNED_INDEX ind_fifo, STORE_REAL &mean, unsigned short *im
 
 
 
-	// normalization
+	// normalization (same arithmetic as image_to_dev_cpu): the reported mean is the DC term of the
+	// scaled transform, DC = S*g = sqrt(Npix)*<I>/65536 (S = pixel sum, <I> = S/Npix); the stored
+	// coefficients are FFT(g*I)/DC = FFT(I)/S. Null image (DC < 1e-15): mean 1, coefficients FFT(g*I).
 	cudaMemcpy( &mean_tmp, dev_fft_gpu, sizeof(CUFFT_REAL), cudaMemcpyDeviceToHost);
 
 	mean = mean_tmp;
@@ -884,7 +888,8 @@ int image_to_dev_gpu(SIGNED_INDEX ind_fifo, STORE_REAL &mean, unsigned short *im
 			mean = 1.;
 			mean_tmp = 1.;
 			ret = 1;
-			waitkeyboard(0);
+			// pause (until ESC) only in graphic mode: without windows cv::waitKey(0) can block forever
+			if (useri.flg_graph_mode) waitkeyboard(0);
 		}
 	mean_tmp =	(CUFFT_REAL)(1./mean_tmp);
 	

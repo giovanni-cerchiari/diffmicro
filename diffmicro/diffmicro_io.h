@@ -102,7 +102,7 @@ enum ui_variable_enum
 	/*!output flag: if ==true write on file all the averaged power spectrum*/
 	FLG_WRITE_POWER_SPECTRA = 12,
 	//bool flg_write_power_spectra;
-	/*!output flag: if ==true write on file the average intensity value of all the images*/
+	/*!output flag: if ==true write on file the per-image mean value: DC term of the scaled image FFT, sum/(sqrt(Npix)*65536) = sqrt(Npix)*<I>/65536, 1 for a null image (see image_to_dev_cpu)*/
 	FLG_WRITE_IMAGES_AVG = 13,
 	//bool flg_write_images_avg;
 	FLG_START = 14,
@@ -238,7 +238,7 @@ class diffmicro_user_interface
 		bool flg_write_azimuthal_avg;
 		/*!output flag: if ==true write on file all the averaged power spectrum*/
 		bool flg_write_power_spectra;
-		/*!output flag: if ==true write on file the average intensity value of all the images*/
+		/*!output flag: if ==true write on file the per-image mean value: DC term of the scaled image FFT, sum/(sqrt(Npix)*65536) = sqrt(Npix)*<I>/65536, 1 for a null image (see image_to_dev_cpu)*/
 		bool flg_write_images_avg;
 		
 		/*!Execution flag. See ui_execution_mode_enum for further details.*/

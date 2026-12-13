@@ -24,6 +24,8 @@ Compared with the original implementation (calc_power_spectra_autocorr + time_se
 2. Images are decoded by a pool of CPU threads into pinned buffers while the GPU works on the
    previous batch; batches of images are transformed with one real-to-complex cuFFT call and the
    normalization by the image mean is computed on the device (no per-image synchronization).
+   Same convention as image_to_dev_cpu: input scaled by g = 1/(sqrt(Npix)*65536), reported mean
+   = DC term S*g (S = pixel sum), stored coefficients FFT(I)/S.
 3. The structure function stays on the GPU: azimuthal averages are computed there with the same
    weights as the CPU angular integrator, and no temporary files are written when all
    frequencies fit in the GPU memory (one group).

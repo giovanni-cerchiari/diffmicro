@@ -178,7 +178,11 @@ This functions load a unsigned int 16bit image on the video card. Performs its F
 on the temporary memory dev_fft and the store only the normalized upper half of the FFT in
 the prepared memory area pointed by dev_store_ptr.
 
-A value proportional to the average of the image is returned in the mean variable.
+Before the FFT each pixel is multiplied by g = 1/(sqrt(Npix) * 65536): 1/sqrt(Npix) makes the FFT unitary,
+1/65536 = 2^-16 maps 16-bit counts into [0,1). The mean variable receives the DC term of this scaled
+transform, S*g = sqrt(Npix)*<I>/65536 (S = sum of the pixels, <I> = S/Npix), the value written to
+<name>_average.vet; the stored coefficients are FFT(g*I)/(S*g) = FFT(I)/S. A null image (DC < 1e-15)
+gets mean 1 and stored coefficients FFT(g*I), and the function returns 1. Same convention as image_to_dev_cpu.
 */
 int image_to_dev_gpu(SIGNED_INDEX ind_fifo, STORE_REAL &mean, unsigned short *im, bool flg_debug = false);
 /*!
@@ -186,7 +190,12 @@ This functions load a unsigned int 16bit image, performs its Fourier Transform
 on the temporary memory dev_fft_cpu and the store only the normalized upper half of the FFT in
 the prepared memory area pointed by dev_store_ptr.
 
-A value proportional to the average of the image is returned in the mean variable.
+Before the FFT each pixel is multiplied by g = 1/(sqrt(Npix) * 65536): 1/sqrt(Npix) makes the FFT unitary,
+1/65536 = 2^-16 maps 16-bit counts into [0,1). The mean variable receives the DC term of this scaled
+transform, S*g = sqrt(Npix)*<I>/65536 (S = sum of the pixels, <I> = S/Npix), the value written to
+<name>_average.vet; the stored coefficients are FFT(g*I)/(S*g) = FFT(I)/S. A null image (DC < 1e-15)
+gets mean 1 and stored coefficients FFT(g*I), and the function returns 1. This is the reference
+convention followed by all GPU paths (image_to_dev_gpu, timecorr_gpu.cu).
 */
 int image_to_dev_cpu(SIGNED_INDEX ind_fifo, MY_REAL& mean, unsigned short* im, bool flg_debug = false);
 /*!The function pointer allows selecting the execution on gpu or cpu, while retaining the same code structure.*/

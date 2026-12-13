@@ -26,7 +26,8 @@ Notation
   B     images per batch in the loading stage
 
 For each wavevector the time series x_t is the FFT coefficient of image t normalized by the image
-sum. The structure function is
+sum: x_t = FFT(g*I_t)/DC_t = FFT(I_t)/S_t, with the image gain g = 1/(sqrt(npix)*65536) and the reported
+image mean DC_t = S_t*g, the convention of image_to_dev_cpu (see image_scale_kernel). The structure function is
   d(m) = 1/(N-m) * sum_{n} |x_{n+m} - x_n|^2
        = [ sum_{k=0}^{N-1-m} |x_k|^2 + sum_{n=m}^{N-1} |x_n|^2 - 2 Re c(m) ] / (N-m)
 with c(m) the autocorrelation, computed as the FFT of |FFT(x zero padded)|^2 divided by P.
@@ -83,34 +84,36 @@ unsigned int grid_for(size_t n)
 // kernels
 //------------------------------------------------------------------------------
 
-__global__ void u16_to_real_kernel(size_t n, const unsigned short* in, double* out)
+/*! uint16 pixels to double, multiplied by the image gain g = 1/(sqrt(npix) * 65536) (see image_scale_kernel) */
+__global__ void u16_to_real_kernel(size_t n, const unsigned short* in, double gain, double* out)
 {
 	for (size_t i = blockIdx.x * (size_t)blockDim.x + threadIdx.x; i < n; i += (size_t)gridDim.x * blockDim.x)
-		out[i] = (double)(in[i]);
+		out[i] = gain * (double)(in[i]);
 }
 
-/*! Per-image normalization. fr[b*frdim] is the DC term = sum of the pixels.
-The stored coefficients are FFT/sum; the reported mean is sum/sqrt(npix), as in the original code.
-A null image gets mean 1 and coefficients FFT/sqrt(npix), as in the original code. */
-__global__ void image_scale_kernel(int nb, const cpx* fr, size_t frdim, double sqrt_npix, double* scale, double* mean_out, int* null_out)
+/*! Per-image normalization, same convention and arithmetic as image_to_dev_cpu (correlation_cpu.cpp).
+The input of the FFT is g*I with g = 1/(sqrt(npix) * 65536): 1/sqrt(npix) makes the FFT unitary and
+1/65536 = 2^-16 (exact) maps 16-bit counts into [0,1). fr[b*frdim] is the DC term of this scaled
+transform, DC = S*g = sqrt(npix)*<I>/65536 (S = sum of the pixels, <I> = S/npix): it is the reported
+mean (<name>_average.vet), and the stored coefficients are FFT(g*I)/DC = FFT(I)/S (scale = 1/DC).
+A null image (DC < 1e-15) gets mean 1 and scale 1, i.e. stored coefficients FFT(g*I), as on the CPU. */
+__global__ void image_scale_kernel(int nb, const cpx* fr, size_t frdim, double* scale, double* mean_out, int* null_out)
 {
 	int b = blockIdx.x * blockDim.x + threadIdx.x;
 	if (b < nb)
 	{
-		double s = fr[b * frdim].x;
-		double mean = s / sqrt_npix;
+		double dc = fr[b * frdim].x;
+		double mean = dc;
+		int is_null = 0;
 		if (mean < 0.000000000000001)
 		{
-			mean_out[b] = 1.;
-			scale[b] = 1. / sqrt_npix;
-			null_out[b] = 1;
+			mean = 1.;
+			dc = 1.;
+			is_null = 1;
 		}
-		else
-		{
-			mean_out[b] = mean;
-			scale[b] = 1. / s;
-			null_out[b] = 0;
-		}
+		mean_out[b] = mean;
+		scale[b] = 1. / dc;
+		null_out[b] = is_null;
 	}
 }
 
@@ -549,7 +552,8 @@ bool calc_power_spectra_timecorr_gpu(INDEX dimy, INDEX dimx, INDEX nimages, STOR
 	std::vector<double> normal;
 	if (useri.flg_write_power_spectra) normal.resize((dimy / 2) * dimx);
 	const std::vector<std::string>& files = useri.file_list;
-	const double sqrt_npix = std::sqrt((double)(npix));
+	// image gain g = 1/(sqrt(npix) * 65536), computed as one_over_fft_norm_cpu / 65536. in correlation_cpu.cpp
+	const double img_gain = (1. / std::sqrt((double)(npix))) / 65536.;
 	const size_t nbatch = ((size_t)(N) + B - 1) / B;
 
 	for (size_t g = 0; g < n_groups; ++g)
@@ -593,9 +597,9 @@ bool calc_power_spectra_timecorr_gpu(INDEX dimy, INDEX dimx, INDEX nimages, STOR
 				tm.mark();
 				TC_CUDA(cudaMemcpyAsync(res.d_u16, h, cnt * npix * sizeof(unsigned short), cudaMemcpyHostToDevice, res.st));
 				TC_CUDA(cudaEventRecord(ev_h2d[k % 2], res.st));
-				u16_to_real_kernel << <grid_for(cnt * npix), TC_BLOCK, 0, res.st >> > (cnt * npix, res.d_u16, res.d_real);
+				u16_to_real_kernel << <grid_for(cnt * npix), TC_BLOCK, 0, res.st >> > (cnt * npix, res.d_u16, img_gain, res.d_real);
 				TC_CUFFT(cufftExecD2Z(res.plan_img, res.d_real, res.d_fr));
-				image_scale_kernel << <grid_for(cnt), TC_BLOCK, 0, res.st >> > ((int)(cnt), res.d_fr, frdim, sqrt_npix,
+				image_scale_kernel << <grid_for(cnt), TC_BLOCK, 0, res.st >> > ((int)(cnt), res.d_fr, frdim,
 					res.d_scale, res.d_mean + first, res.d_null + first);
 				gather_lut_kernel << <grid_for(cnt * nfg), TC_BLOCK, 0, res.st >> > ((int)(cnt), res.d_fr, (int)(dimy), (int)(dimx),
 					res.d_lut, f0, nfg, res.d_scale, res.d_T + first * nfg);
