@@ -956,6 +956,33 @@ void diff_power_spectrum_to_avg_gpu_gpu(CUFFT_REAL coef1, CUFFT_REAL coef2, INDE
 
 
 
+/*! Batched version of the per-series gaincomplex_gpu loop: copies dim_t series of length dim into
+zero-padded slots of length dimfft, with gain. */
+__global__ void gaincomplex_strided_batch_gpu(INDEX dim, INDEX dim_t, CUFFT_COMPLEX in[], FFTW_REAL gain, INDEX dimfft, CUFFT_COMPLEX out[])
+{
+	INDEX k = (INDEX)blockDim.x * blockIdx.x + threadIdx.x;
+	if (k < dim * dim_t)
+	{
+		INDEX j = k / dim, i = k - j * dim;
+		out[j * dimfft + i].x = gain * in[k].x;
+		out[j * dimfft + i].y = gain * in[k].y;
+	}
+}
+
+/*! Batched and fused version of the per-series updatewithdivrebyramp_gpu + copyfrom_gpu loop. */
+__global__ void updateramp_copy_batch_gpu(INDEX dim, INDEX dim_t, INDEX dimfft, CUFFT_COMPLEX fft_memory[], FFTW_REAL corr[], CUFFT_COMPLEX tseries[])
+{
+	INDEX k = (INDEX)blockDim.x * blockIdx.x + threadIdx.x;
+	if (k < dim * dim_t)
+	{
+		INDEX j = k / dim, i = k - j * dim;
+		FFTW_REAL c = corr[k] - (2. / (FFTW_REAL)(dim - i)) * fft_memory[j * dimfft + i].x;
+		corr[k] = c;
+		tseries[k].x = c;
+		tseries[k].y = 0.0;
+	}
+}
+
 void timeseriesanalysis_gpu(INDEX dimtimeseries, INDEX dim_t, CUFFT_COMPLEX* tseries, INDEX dimfft, CUFFT_COMPLEX* fft_memory, cufftHandle* tplan, CUFFT_REAL* corr_memory, cuda_exec mycuda_dim_t, cuda_exec mycuda_dim, cuda_exec mycuda_dim_dim_t)
 {
 	INDEX i;
@@ -990,13 +1017,11 @@ void timeseriesanalysis_gpu(INDEX dimtimeseries, INDEX dim_t, CUFFT_COMPLEX* tse
 	cudaDeviceSynchronize();
 
 	//std::cout << cudaGetLastError() << std::endl;
-	for (i = 0; i < dim_t; ++i)
 	{
-		gaincomplex_gpu << <mycuda_dim.nbk, mycuda_dim.nth >> > (dimtimeseries, &tseries[i * dimtimeseries], (FFTW_REAL)(1. / std::sqrt((FFTW_REAL)(dimfft))), &fft_memory[i * dimfft]);
-		//----------------------------------------------
-
-		cudaDeviceSynchronize();
-		//std::cout << cudaGetLastError() << std::endl;
+		// one launch instead of dim_t synchronized launches
+		cuda_exec ex;
+		calc_cuda_exec(dimtimeseries * dim_t, deviceProp.maxThreadsPerBlock, &ex);
+		gaincomplex_strided_batch_gpu << <ex.nbk, ex.nth >> > (dimtimeseries, dim_t, tseries, (FFTW_REAL)(1. / std::sqrt((FFTW_REAL)(dimfft))), dimfft, fft_memory);
 	}
 		// FFT execution
 		// FFT execution
@@ -1036,22 +1061,12 @@ void timeseriesanalysis_gpu(INDEX dimtimeseries, INDEX dim_t, CUFFT_COMPLEX* tse
 
 		cudaDeviceSynchronize();
 		//std::cout << cudaGetLastError() << std::endl;
-for (i = 0; i < dim_t; ++i)
-{
-		updatewithdivrebyramp_gpu << <mycuda_dim.nbk, mycuda_dim.nth >> > (dimtimeseries, dimtimeseries, &fft_memory[i * dimfft], &corr_memory[i * dimtimeseries]);
-		// copy the result  back to original memory area
-
+	{
+		// one fused launch instead of 2*dim_t synchronized launches
+		cuda_exec ex;
+		calc_cuda_exec(dimtimeseries * dim_t, deviceProp.maxThreadsPerBlock, &ex);
+		updateramp_copy_batch_gpu << <ex.nbk, ex.nth >> > (dimtimeseries, dim_t, dimfft, fft_memory, corr_memory, tseries);
 		cudaDeviceSynchronize();
-		//std::cout << cudaGetLastError() << std::endl;
-
-		copyfrom_gpu << <mycuda_dim.nbk, mycuda_dim.nth >> > (dimtimeseries, &tseries[i * dimtimeseries], &corr_memory[i * dimtimeseries]);
-		cudaDeviceSynchronize();
-		//std::cout << cudaGetLastError() << std::endl;
-		/*for (INDEX	j = 0; j < dimtimeseries; ++j)
-		{
-			tseries[j+ i * dimtimeseries].x = corr_memory[j + i * dimtimeseries];
-			tseries[j + i * dimtimeseries].y = 0.0;
-		}*/
 	}
 }
 
