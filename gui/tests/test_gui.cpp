@@ -602,14 +602,16 @@ private slots:
 		QCOMPARE(b->n_files(), 200);
 		QCOMPARE(b->strip()->first(), 11);
 		QCOMPARE(b->strip()->last(), 120);
-		QCOMPARE(b->current(), 0);
-		// file shown: the pixels of the first file, bound to the figure
+		// first file shown: the first of images_interval, its pixels bound to the figure
+		QCOMPARE(b->current(), 10);
 		image_data ref;
 		QString err;
-		QVERIFY(read_image_file(data_dir() + "/brownian_128/img_0000.tif", ref, err));
+		QVERIFY(read_image_file(data_dir() + "/brownian_128/img_0010.tif", ref, err));
 		QCOMPARE(b->values().size(), ref.pixels.size());
 		QCOMPARE(b->values()[5], (double)(ref.pixels[5]));
 		QCOMPARE(b->fig()->dimx(), 128u);
+		QVERIFY(!b->info_text().contains("outside images_interval"));
+		b->show_file(0);
 		QVERIFY(b->info_text().contains("outside images_interval"));
 		b->show_file(57);
 		QVERIFY(b->info_text().contains("INVALID"));

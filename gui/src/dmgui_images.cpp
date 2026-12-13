@@ -262,7 +262,7 @@ void frame_strip::paintEvent(QPaintEvent *)
 	// invalid files: one mark per pixel column that holds at least one
 	if (!m_valid.isEmpty())
 	{
-		p.setPen(QPen(QColor(210, 40, 40), 1));
+		p.setPen(QPen(QColor(210, 40, 40), 2));
 		int last_col = -1;
 		for (int k = 0; k < m_n; ++k)
 		{
@@ -270,7 +270,7 @@ void frame_strip::paintEvent(QPaintEvent *)
 			const int col = (int)(xpos(k + 0.5));
 			if (col == last_col) continue;
 			last_col = col;
-			p.drawLine(col, r.bottom() - 6, col, r.bottom());
+			p.drawLine(col, r.center().y(), col, r.bottom());
 		}
 	}
 	// current file
@@ -420,7 +420,8 @@ void image_browser::set_files(const QStringList &files, const QVector<bool> &val
 		m_info->setText("");
 		return;
 	}
-	if (!same || m_values.empty()) show_file(same ? current() : 0);
+	// a new list: the first file of images_interval
+	if (!same || m_values.empty()) show_file(same ? current() : std::max(0, std::min((int)(files.size()) - 1, first - 1)));
 	else update_labels();
 }
 
