@@ -629,6 +629,7 @@ private slots:
 	{
 		if (!have_diffmicro() || !have_data()) QSKIP("no diffmicro / testdata");
 		const QString dir = fresh_dir("remote_frames");
+		QDir(main_window::remote_frame_cache()).removeRecursively();   // copies of an earlier test run
 		const QString cfg = make_config("tc_cpu", dir + "/user.txt", { { "path_output", dir + "/" } });
 		remote_profile p = fake_profile(nasty_work("frames"));
 		main_window w;
