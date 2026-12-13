@@ -560,7 +560,13 @@ bool start_gui(std::string file_ui, bool force_start_gui)
 		// e.g. at the end of main) waits until all_setted() is true
 		useri.variables_to_gui();
 		// "start 0" in a valid file asks for the GUI
-		if (true == useri.flg_start) return true;
+		// (the options window, created by the useri constructor, must be closed as at the end of the GUI path:
+		// with an open window waitkeyboard(0), e.g. on a null image in image_to_dev_gpu, waits for a key forever)
+		if (true == useri.flg_start)
+		{
+			useri.close_window();
+			return true;
+		}
 	}
 
 	// Interactive use: the GUI helps to create/modify the file.
