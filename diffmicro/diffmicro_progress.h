@@ -38,8 +38,9 @@ Fields are separated by one space; the last field of @result (file=) and of @err
       Paths: FIFO (CPU/GPU): correlation, azimuthal, write. Time correlation CPU and legacy GPU: load, correlation,
       azimuthal, write. Time correlation GPU pipeline: load, correlation, azimuthal, write.
   @result kind=<kind> file=<path>
-      an output file has been written completely. <kind>: spectra (one line per spectrum file), azimuthal,
-      means, time_sequence, log.
+      an output file has its final name and content (it is written after the final rename, see OUTPUT FILES).
+      <kind>: spectra (one line per spectrum file), azimuthal, means, time_sequence, log. All @result lines of a
+      successful run come at its end, after the last @progress line and before "@done status=ok".
   @error msg=<text>
       the reason of a failure (also written to the standard error, as before).
   @done status=<status>
@@ -53,22 +54,34 @@ EXIT CODES (also without --progress)
 STOP
 SIGINT and SIGTERM (Windows: CTRL_C_EVENT, CTRL_BREAK_EVENT through SetConsoleCtrlHandler) only set a flag. The flag is
 checked at safe points (per image or per batch of each computation path). When it is found set, the program removes
-the output files of the run (see run_arm_cleanup), writes "@done status=stopped" and exits with code 3.
+the temporary files of the run (see OUTPUT FILES), writes "@done status=stopped" and exits with code 3.
 A second signal while the first one is being handled terminates the program at once (default action), and so does a
 signal that arrives before main() has installed the handlers (the first tens of milliseconds, while libraries load).
 Latency: the GPU time-correlation pipeline queues its correlation batches asynchronously, so a stop requested
 during that stage is acted upon when the queued GPU work has finished (well below a second for 2000 x 512^2).
-Before the computation starts (configuration, GPU initialization) a stop leaves the output folder untouched.
-A runtime error during the computation removes the output files in the same way and exits with code 2.
-Policy: after exit code 2 or 3 none of the output files of the configuration exists (spectra, partial temporary
-files, azimuthal averages, image means, time sequence, log), also not older files with the same names, which the
-run had started to replace; what is left in the output folder can never be mistaken for a complete result.
+The last safe point is before the log is written: a stop requested later is ignored and the run completes.
+
+OUTPUT FILES (spectra <name>_spectrum_<lag>.mat, <name>_dinamics.mat, <name>_average.vet, <name>_time_sequence.txt,
+<name>_log.txt)
+A run writes every output file under a temporary name in the output folder, <final name>.part (output_open), and renames
+them to their final names only when the whole run has succeeded (outputs_commit, at the end of main, after the log has
+been written): spectra in the order in which they were written, then image means, azimuthal averages, time sequence,
+and the log last. Each rename replaces an older file of the same name at once (same folder, so the same file system:
+rename() on POSIX, MoveFileEx(MOVEFILE_REPLACE_EXISTING) on Windows); "@result" is written right after each rename.
+A run that ends with code 2 or 3 removes only its own temporary files (the .part files it created and its
+<name>_spectrum_<lag>_partial.tmp files, see writeappend_partial_lutpw): results of earlier runs in the output folder
+are not modified. If a rename fails (code 2), the files of the @result lines already written (also listed on the
+standard error) hold the results of this run, the other final names keep their previous content (or do not exist),
+and the remaining .part files are removed.
+A process killed without the chance to clean up (SIGKILL, power loss) can leave .part and _partial.tmp files; the
+next run with the same configuration overwrites them, and they can be deleted at any time.
 */
 
 #ifndef _DIFFMICRO_PROGRESS_H_
 #define _DIFFMICRO_PROGRESS_H_
 
 #include <cstdint>
+#include <cstdio>
 #include <string>
 
 enum diffmicro_exit_code
@@ -102,12 +115,25 @@ void stop_handlers_install();
 /*!true once a stop has been requested.*/
 bool stop_requested();
 
-/*!From now on a failed or stopped run removes the output files of the configuration loaded in useri
-(called when the computation starts, after the memory allocation).*/
-void run_arm_cleanup();
+/*!Temporary name of the output file final_name: final_name + ".part".*/
+std::string output_temp_name(const std::string& final_name);
+/*!Creates (truncates) the temporary file of the output final_name and opens it with mode ("wb", or "w" for text files),
+and registers it for outputs_commit (kind: the @result kind) and for removal by run_exit. NULL if it cannot be opened.
+Thread safe. A file registered twice is committed once.*/
+FILE* output_open(const char* kind, const std::string& final_name, const char* mode);
+/*!Writes text to the output final_name through output_open (text mode). false on failure.*/
+bool output_write_text(const char* kind, const std::string& final_name, const std::string& text);
+/*!Opens a temporary working file of the run that is not an output (e.g. *_partial.tmp) and registers it for removal
+by run_exit. NULL if it cannot be opened. Thread safe.*/
+FILE* temp_open(const std::string& name, const char* mode);
+/*!Removes a temporary working file opened with temp_open and forgets it.*/
+void temp_remove(const std::string& name);
+/*!End of a successful run: renames every registered output to its final name (registration order, the log last),
+writes @result for each one, removes any temporary working file left. A failed rename ends the program with code 2.*/
+void outputs_commit();
 /*!Safe point: exits with code 3 if a stop was requested.*/
 void run_checkpoint();
-/*!Ends the program: removes the outputs if armed (codes 2 and 3), writes @error / @done, flushes, exits with code.
+/*!Ends the program: removes the temporary files of the run (codes 2 and 3), writes @error / @done, flushes, exits with code.
 msg (may be empty) goes to std::cerr and to @error.*/
 [[noreturn]] void run_exit(int code, const std::string& msg);
 /*!Runtime error (code 2).*/

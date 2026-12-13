@@ -65,6 +65,7 @@ only the upper half of the averaged power spectra.
 #include <exception>
 #include <utility>
 #include <vector>
+#include <sstream>
 
 static void print_usage(std::ostream &out)
 {
@@ -92,7 +93,9 @@ static void print_usage(std::ostream &out)
 		<< "  -h, --help                this message" << std::endl
 		<< std::endl
 		<< "exit codes : 0 ok, 1 invalid configuration or command line, 2 runtime error (CUDA, memory, files)," << std::endl
-		<< "             3 stopped by the user (SIGINT/SIGTERM, Ctrl-C). A stopped or failed run removes its output files." << std::endl
+		<< "             3 stopped by the user (SIGINT/SIGTERM, Ctrl-C)." << std::endl
+		<< "outputs : written as <name>.part and renamed at the end of a successful run; a stopped or failed run" << std::endl
+		<< "          removes only its temporary files, earlier results are not touched." << std::endl
 		<< std::endl
 		<< "environment : DIFFMICRO_LEGACY_TIMECORR=1 original time correlation on the GPU; DIFFMICRO_TC_GROUP_FREQS=n" << std::endl
 		<< "              wavevectors per group of the GPU time correlation (testing)." << std::endl;
@@ -321,7 +324,7 @@ static int diffmicro_main(int argc, char* argv[])
 	hardware_function_selection(useri.hardware);
 	run_checkpoint();
 
-	// errors inside end the program with code 2 (run_exit), after removing the outputs
+	// errors inside end the program with code 2 (run_exit), after removing the temporary files of the run
 	if (false == calc_power_spectra(dimy, dimx))
 		run_fail("the computation failed (see the messages above)");
 	
@@ -337,14 +340,13 @@ static int diffmicro_main(int argc, char* argv[])
 
 	// last safe point: a stop requested later is ignored, the run is complete
 	run_checkpoint();
-	std::fstream fout;
-	fout.open( useri.log_filename.c_str(),std::ios::out);
-	print_log(fout, dimy, dimx);
-	const bool flg_log_ok = fout.good();
-	fout.close();
-	if (false == flg_log_ok) run_fail("cannot write " + useri.log_filename);
-	progress_result("log", useri.log_filename);
+	std::ostringstream log_text;
+	print_log(log_text, dimy, dimx);
+	if (false == output_write_text("log", useri.log_filename, log_text.str()))
+		run_fail("cannot write " + output_temp_name(useri.log_filename));
 	progress_update("write", ++write_stage_done, write_stage_total);
+	// all outputs written: they get their final names now (@result lines; a failed rename exits with code 2)
+	outputs_commit();
 
 	//--------------------------------------------------------------
 	close_graph_mode(); // no-op without GRAPH_MODE 1

@@ -85,9 +85,17 @@ writing files), 3 stopped by the user.
 
 Stopping a run: SIGINT or SIGTERM (Ctrl-C; on Windows Ctrl-C or Ctrl-Break, e.g. `GenerateConsoleCtrlEvent` on a
 process started with `CREATE_NEW_PROCESS_GROUP`) is acted upon at the next safe point (every image or batch of images).
-A stopped run (exit code 3) or a run ended by a runtime error during the computation (exit code 2) removes the output
-files of its configuration, also older files with the same names, so that what is left can never be taken for a complete
-result. A second signal terminates the program at once.
+A second signal terminates the program at once.
+
+Output files are replaced only by a complete run: a run writes all its outputs (spectra, `_dinamics.mat`,
+`_average.vet`, `_time_sequence.txt`, `_log.txt`) under temporary names `<final name>.part` in the output folder and
+renames them to their final names only at the end of a successful run, the log last (each rename replaces an older
+file of the same name at once). A stopped run (exit code 3) or a run ended by a runtime error (exit code 2) deletes only
+its own temporary files (`.part` and the `_spectrum_<lag>_partial.tmp` files of the time-correlation mode): the results
+of earlier runs in the output folder are not touched. If one of the final renames fails (exit code 2), the files
+already renamed (listed on the standard error and in the `@result` lines) hold the new results and the others keep
+their previous content. `.part` / `_partial.tmp` files can only be left by a process that was killed (SIGKILL, power
+loss); they can be deleted.
 
 Machine-readable output (`--progress`), one complete line each, flushed; all other lines are text for people:
 
@@ -98,6 +106,8 @@ Machine-readable output (`--progress`), one complete line each, flushed; all oth
 
 Within a stage `done` never decreases; the first line of each stage and the line with `done = total` are always written,
 the others are limited to about 20 per second. `file=` and `msg=` extend to the end of the line. `@done` is the last line.
+`@result` is written when the file has its final name, i.e. all `@result` lines of a successful run come at its end,
+after the final renames.
 Details in `diffmicro/diffmicro_progress.h`.
 
 **License**

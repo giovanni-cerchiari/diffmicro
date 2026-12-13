@@ -436,18 +436,19 @@ this is the global instance for the user interfac that is used in the program
 extern diffmicro_user_interface useri;
 
 /*!
-This function writes a vector to a binary file
+This function writes a vector to a binary output file. The data go to the temporary file of filename (output_open),
+which gets its final name at the end of a successful run (outputs_commit). kind: the @result kind.
 */
 template<typename FLOAT>
-bool write_vet_to_file(std::string &filename, INDEX dim, FLOAT vet[])
+bool write_vet_to_file(const char* kind, std::string &filename, INDEX dim, FLOAT vet[])
 {
 	unsigned short size;
 	FILE *pfile;
 
-	pfile = fopen(filename.c_str(), "wb");
+	pfile = output_open(kind, filename, "wb");
 	if(NULL == pfile)
 		{
-			std::cerr <<"error attempting to write : "<<filename<<std::endl;
+			std::cerr <<"error attempting to write : "<<output_temp_name(filename)<<std::endl;
 			return false;
 		}
 
@@ -461,26 +462,26 @@ bool write_vet_to_file(std::string &filename, INDEX dim, FLOAT vet[])
 	flg_ok = ((size_t)(dim) == fwrite(vet, sizeof(FLOAT), dim, pfile)) && flg_ok;
 
 	flg_ok = (0 == fclose(pfile)) && flg_ok;
-	if (false == flg_ok) std::cerr << "error writing : " << filename << std::endl;
+	if (false == flg_ok) std::cerr << "error writing : " << output_temp_name(filename) << std::endl;
 
 	return flg_ok;
 }
 
 /*!
-This function writes a matrix to a binary file
+This function writes a matrix to a binary output file (temporary name until the end of the run, as write_vet_to_file).
 */
 template<typename FLOAT>
-bool write_mat_to_file(std::string &filename, INDEX dimy, INDEX dimx, FLOAT mat[])
+bool write_mat_to_file(const char* kind, std::string &filename, INDEX dimy, INDEX dimx, FLOAT mat[])
 {
 	
 	unsigned short size;
 	FILE *pfile;
 
-	pfile = fopen(filename.c_str(), "wb");
+	pfile = output_open(kind, filename, "wb");
 
 	if(NULL == pfile)
 		{
-			std::cerr <<"error attempting to write : "<<filename<<std::endl;
+			std::cerr <<"error attempting to write : "<<output_temp_name(filename)<<std::endl;
 			return false;
 		}
 
@@ -496,14 +497,15 @@ bool write_mat_to_file(std::string &filename, INDEX dimy, INDEX dimx, FLOAT mat[
 	flg_ok = ((size_t)(dimy * dimx) == fwrite(mat, sizeof(FLOAT), dimy * dimx, pfile)) && flg_ok;
 
 	flg_ok = (0 == fclose(pfile)) && flg_ok;
-	if (false == flg_ok) std::cerr << "error writing : " << filename << std::endl;
+	if (false == flg_ok) std::cerr << "error writing : " << output_temp_name(filename) << std::endl;
 
 	return flg_ok;
 }
 
 /*!Name of the temporary file that stores the partial results of the timeseries analysis for the lag dist.
 It must differ from the names of the final spectrum files (write_power_spectra): with flg_write_power_spectra = 0 these
-temporary files would otherwise remain in the output folder looking like (headerless) spectra.*/
+temporary files would otherwise remain in the output folder looking like (headerless) spectra.
+They are working files of the run (temp_open): deleted when read back, or by run_exit if the run fails or is stopped.*/
 inline std::string partial_lutpw_filename(INDEX dist)
 {
 	return useri.power_spectra_filename + convert_to_string(dist) + "_partial.tmp";
@@ -520,9 +522,9 @@ void writeappend_partial_lutpw(INDEX ichunck, INDEX dist, INDEX dimchunck, FLOAT
 	// if it is the first chunck we create the file, otherwise we append the data
 	// ("wb" truncates: a file left by an interrupted run cannot be mixed with the new data)
 	if (ichunck > 0)
-		pfile = fopen(filename.c_str(), "ab");
+		pfile = temp_open(filename, "ab");
 	else
-		pfile = fopen(filename.c_str(), "wb");
+		pfile = temp_open(filename, "wb");
 	if (NULL == pfile) run_fail("cannot write the temporary file " + filename);
 
 	const bool flg_ok = ((size_t)(dimchunck) == fwrite(power_spectrum, sizeof(FLOAT), dimchunck, pfile));
@@ -547,7 +549,7 @@ void read_mergedpartial_lutpw(INDEX dist, INDEX dimlut, FLOAT power_spectrum[])
 		run_fail("the temporary file " + filename + " is shorter than expected");
 
 	fclose(pfile);
-	std::remove(filename.c_str());
+	temp_remove(filename);
 }
 
 

@@ -30,6 +30,9 @@ This file is part of diffmicro.
 #include <map>
 #include <mutex>
 #include <thread>
+#include <cerrno>
+#include <cstring>
+#include <vector>
 
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -69,7 +72,6 @@ std::chrono::steady_clock::time_point s_last_line;
 const std::chrono::milliseconds s_min_interval(50); // at most ~20 progress lines per second
 
 volatile std::sig_atomic_t s_stop = 0;
-std::atomic<bool> s_cleanup_armed(false);
 std::atomic_flag s_exiting = ATOMIC_FLAG_INIT;
 
 // one '@' line; std::endl flushes. The caller holds s_mutex.
@@ -107,21 +109,48 @@ extern "C" void stop_signal_handler(int sig)
 }
 #endif
 
-void remove_outputs()
+// Files of this run (see OUTPUT FILES in diffmicro_progress.h). s_files_mutex is taken by run_exit and never released,
+// so that no file can be created after the cleanup.
+struct output_entry
 {
-	// the names are fixed by the configuration (diffmicro_user_interface::load)
-	const diffmicro_user_interface& u = useri;
-	const INDEX n = (INDEX)(u.file_list.size());
-	for (INDEX i = 0; i <= n; ++i)
-	{
-		std::remove(partial_lutpw_filename(i).c_str());
-		if (true == u.flg_write_power_spectra)
-			std::remove((u.power_spectra_filename + convert_to_string(i) + ".mat").c_str());
-	}
-	if (true == u.flg_write_azimuthal_avg) std::remove(u.azimuthal_avg_filename.c_str());
-	if (true == u.flg_write_images_avg) std::remove(u.images_avg_filename.c_str());
-	std::remove(u.time_sequence_filename.c_str());
-	std::remove(u.log_filename.c_str());
+	std::string kind;  // @result kind
+	std::string final_name;
+	std::string temp_name;
+};
+std::mutex s_files_mutex;
+std::vector<output_entry> s_outputs;   // registered outputs not yet renamed
+std::vector<std::string> s_temps;      // temporary working files (_partial.tmp) still present
+size_t s_committed = 0;                // outputs renamed to their final names
+
+bool rename_replace(const std::string& from, const std::string& to)
+{
+#ifdef _WIN32
+	return 0 != MoveFileExA(from.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING);
+#else
+	return 0 == std::rename(from.c_str(), to.c_str());
+#endif
+}
+
+std::string last_error_text()
+{
+#ifdef _WIN32
+	return "Windows error " + std::to_string((unsigned long)(GetLastError()));
+#else
+	return std::strerror(errno);
+#endif
+}
+
+// the caller holds s_files_mutex
+size_t remove_run_files()
+{
+	size_t n = 0;
+	for (const output_entry& e : s_outputs)
+		if (0 == std::remove(e.temp_name.c_str())) ++n;
+	for (const std::string& t : s_temps)
+		if (0 == std::remove(t.c_str())) ++n;
+	s_outputs.clear();
+	s_temps.clear();
+	return n;
 }
 
 } // namespace
@@ -190,7 +219,100 @@ void stop_handlers_install()
 
 bool stop_requested() { return 0 != s_stop; }
 
-void run_arm_cleanup() { s_cleanup_armed = true; }
+std::string output_temp_name(const std::string& final_name) { return final_name + ".part"; }
+
+FILE* output_open(const char* kind, const std::string& final_name, const char* mode)
+{
+	const std::string temp_name = output_temp_name(final_name);
+	std::lock_guard<std::mutex> lock(s_files_mutex);
+	FILE* f = std::fopen(temp_name.c_str(), mode);
+	if (NULL == f) return NULL;
+	bool flg_known = false;
+	for (const output_entry& e : s_outputs)
+		if (e.final_name == final_name) { flg_known = true; break; }
+	if (false == flg_known)
+	{
+		output_entry e;
+		e.kind = kind;
+		e.final_name = final_name;
+		e.temp_name = temp_name;
+		s_outputs.push_back(e);
+	}
+	return f;
+}
+
+bool output_write_text(const char* kind, const std::string& final_name, const std::string& text)
+{
+	FILE* f = output_open(kind, final_name, "w");
+	if (NULL == f)
+	{
+		std::cerr << "error attempting to write : " << output_temp_name(final_name) << std::endl;
+		return false;
+	}
+	bool flg_ok = (text.size() == std::fwrite(text.data(), 1, text.size(), f));
+	flg_ok = (0 == std::fclose(f)) && flg_ok;
+	if (false == flg_ok) std::cerr << "error writing : " << output_temp_name(final_name) << std::endl;
+	return flg_ok;
+}
+
+FILE* temp_open(const std::string& name, const char* mode)
+{
+	std::lock_guard<std::mutex> lock(s_files_mutex);
+	FILE* f = std::fopen(name.c_str(), mode);
+	if (NULL == f) return NULL;
+	bool flg_known = false;
+	for (const std::string& t : s_temps)
+		if (t == name) { flg_known = true; break; }
+	if (false == flg_known) s_temps.push_back(name);
+	return f;
+}
+
+void temp_remove(const std::string& name)
+{
+	std::lock_guard<std::mutex> lock(s_files_mutex);
+	std::remove(name.c_str());
+	for (size_t i = 0; i < s_temps.size(); ++i)
+		if (s_temps[i] == name) { s_temps.erase(s_temps.begin() + i); break; }
+}
+
+void outputs_commit()
+{
+	std::string fail_msg;
+	{
+		std::lock_guard<std::mutex> lock(s_files_mutex);
+		// the log last: its presence with the new content marks a complete run
+		std::vector<output_entry> order;
+		for (const output_entry& e : s_outputs) if ("log" != e.kind) order.push_back(e);
+		for (const output_entry& e : s_outputs) if ("log" == e.kind) order.push_back(e);
+		std::vector<std::string> done;
+		for (const output_entry& e : order)
+		{
+			if (false == rename_replace(e.temp_name, e.final_name))
+			{
+				const std::string why = last_error_text();
+				std::cerr << "error : cannot rename " << e.temp_name << " to " << e.final_name << " (" << why << ")" << std::endl;
+				std::cerr << "files that hold the results of this run (" << done.size() << " of " << order.size() << "):" << std::endl;
+				for (const std::string& d : done) std::cerr << "  " << d << std::endl;
+				fail_msg = "renaming " + e.temp_name + " to " + e.final_name + " failed (" + why + ") : " +
+					std::to_string(done.size()) + " of " + std::to_string(order.size()) +
+					" output files hold the results of this run (listed above, and the @result lines), the others keep"
+					" their previous content";
+				break;
+			}
+			done.push_back(e.final_name);
+			++s_committed;
+			for (size_t i = 0; i < s_outputs.size(); ++i)
+				if (s_outputs[i].final_name == e.final_name) { s_outputs.erase(s_outputs.begin() + i); break; }
+			progress_result(e.kind.c_str(), e.final_name);
+		}
+		if (0 == fail_msg.size())
+		{
+			for (const std::string& t : s_temps) std::remove(t.c_str());
+			s_temps.clear();
+		}
+	}
+	if (0 < fail_msg.size()) run_fail(fail_msg);
+}
 
 void run_checkpoint()
 {
@@ -204,10 +326,14 @@ void run_exit(int code, const std::string& msg)
 		while (true) std::this_thread::sleep_for(std::chrono::seconds(1));
 
 	if (0 < msg.size()) std::cerr << msg << std::endl;
-	if (((DIFFMICRO_EXIT_RUNTIME == code) || (DIFFMICRO_EXIT_STOPPED == code)) && (true == s_cleanup_armed))
+	// from here on no file can be created (s_files_mutex is never released)
+	s_files_mutex.lock();
+	if ((DIFFMICRO_EXIT_RUNTIME == code) || (DIFFMICRO_EXIT_STOPPED == code))
 	{
-		remove_outputs();
-		std::cerr << "the output files of this run have been removed" << std::endl;
+		if ((0 < remove_run_files()) && (0 == s_committed))
+			std::cerr << "the temporary files of this run have been removed; earlier results in the output folder are unchanged" << std::endl;
+		else if (0 < s_committed)
+			std::cerr << "the remaining temporary files of this run have been removed" << std::endl;
 	}
 	if (0 < msg.size()) progress_error(msg);
 	switch (code)

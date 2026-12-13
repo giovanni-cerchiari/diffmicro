@@ -375,8 +375,7 @@ bool calc_power_spectra(INDEX dimy, INDEX dimx)
 	if (false == flg_tc_gpu_pipeline)
 		std::cout <<"number of storable FFTs : "<<s_fft_images.numerosity<<std::endl<<std::endl;
 
-	// from here on a stopped or failed run removes its output files (diffmicro_progress.h)
-	run_arm_cleanup();
+	// outputs are written under temporary names and renamed at the end of a successful run (diffmicro_progress.h)
 	run_checkpoint();
 	std::cout <<"calculating power spectra ..."<<std::endl;
 	//---------------------------------------------------------------------
@@ -432,7 +431,8 @@ bool calc_power_spectra(INDEX dimy, INDEX dimx)
 	std::cout << "... power spectra calculated" << std::endl;
 
 	//--------------------------------------------------------------------------
-	// write to file section (the log, last file of the write stage, is written by main)
+	// write to file section (the log, last file of the write stage, is written by main).
+	// The files get their final names, and @result lines, in outputs_commit at the end of main.
 	run_checkpoint();
 	write_stage_done = 0;
 	write_stage_total = (useri.flg_write_images_avg ? 1 : 0) + (useri.flg_write_azimuthal_avg ? 1 : 0) + 2;
@@ -440,24 +440,21 @@ bool calc_power_spectra(INDEX dimy, INDEX dimx)
 	time_writing_on_disk.start();
 	if(true == useri.flg_write_images_avg)
 		{
-			if (false == write_vet_to_file(useri.images_avg_filename, nimages, image_mean))
-				run_fail("cannot write " + useri.images_avg_filename);
-			progress_result("means", useri.images_avg_filename);
+			if (false == write_vet_to_file("means", useri.images_avg_filename, nimages, image_mean))
+				run_fail("cannot write " + output_temp_name(useri.images_avg_filename));
 			progress_update("write", ++write_stage_done, write_stage_total);
 		}
 
 	if(true == useri.flg_write_azimuthal_avg)
 		{
-			if (false == write_mat_to_file(useri.azimuthal_avg_filename, nimages, dimr, azh_avgs))
-				run_fail("cannot write " + useri.azimuthal_avg_filename);
-			progress_result("azimuthal", useri.azimuthal_avg_filename);
+			if (false == write_mat_to_file("azimuthal", useri.azimuthal_avg_filename, nimages, dimr, azh_avgs))
+				run_fail("cannot write " + output_temp_name(useri.azimuthal_avg_filename));
 			progress_update("write", ++write_stage_done, write_stage_total);
 		}
 	time_writing_on_disk.stop();
 
 	if (false == useri.write_time_sequence_to_file())
-		run_fail("cannot write " + useri.time_sequence_filename);
-	progress_result("time_sequence", useri.time_sequence_filename);
+		run_fail("cannot write " + output_temp_name(useri.time_sequence_filename));
 	progress_update("write", ++write_stage_done, write_stage_total);
 
  //--------------------------------------------------------------------------
@@ -510,7 +507,8 @@ void plot_dynamics(INDEX dimx){
 	f[0] = (double)fr;
 	engPutVariable(m_Engine, "frequency_max", fr_max);
 
-	path_dinamics = mxCreateString(useri.azimuthal_avg_filename.c_str());
+	// the file still has its temporary name here (renamed by outputs_commit at the end of main)
+	path_dinamics = mxCreateString(output_temp_name(useri.azimuthal_avg_filename).c_str());
 	engPutVariable(m_Engine, "p_dinamics", path_dinamics);
 
 	engEvalString(m_Engine, "fid = fopen(p_dinamics, 'rb');");
