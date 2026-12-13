@@ -25,21 +25,25 @@ This file is part of diffmicro.
 #ifndef _STOPWATCH_H_
 #define _STOPWATCH_H_
 
-#include <ctime>
+#include <chrono>
 #include <iostream>
 #include <fstream>
 
 /*!
 class stopwacth integrates the elapesed time between any call to functions start() and stop()
+It measures wall-clock time (std::chrono::steady_clock). clock() was used before: it is wall time
+on Windows but CPU time of all threads on Linux, which made the log meaningless there.
 */
 class stopwatch
 {
 	public:
-		stopwatch() {m_t = 0; m_sec_over_clock = 1./CLOCKS_PER_SEC;}
+		stopwatch() {m_t = 0;}
 		~stopwatch() {}
 
-		void start() {m_start = clock();}
-		double stop() {m_end = clock(); m_t += (m_end - m_start) * m_sec_over_clock; return m_t;}
+		void start() {m_start = std::chrono::steady_clock::now();}
+		double stop() {m_end = std::chrono::steady_clock::now(); m_t += std::chrono::duration<double>(m_end - m_start).count(); return m_t;}
+		//! adds an externally measured duration [s] (e.g. GPU time from CUDA events)
+		void add(double seconds) {m_t += seconds;}
 		void reset() {m_t=0;}
 		double t() {return (m_t);}
 		
@@ -62,10 +66,9 @@ class stopwatch
 
 	protected:
 
-		clock_t m_start;
-		clock_t m_end;
+		std::chrono::steady_clock::time_point m_start;
+		std::chrono::steady_clock::time_point m_end;
 		double m_t;
-		double m_sec_over_clock;
 };
 
 

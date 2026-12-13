@@ -68,6 +68,12 @@ void power_spectra_to_azhavg_init(INDEX nth, INDEX _dimside, INDEX &_dimr)
 
 }
 
+angular_integrator<MY_REAL, STORE_REAL>* power_spectra_to_azhavg_integrator()
+{
+	if (NULL == th_arg) return NULL;
+	return th_arg[0].ang_int;
+}
+
 void power_spectra_to_azhavg_free()
 {
  INDEX i;

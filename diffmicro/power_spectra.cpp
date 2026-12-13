@@ -39,6 +39,7 @@ This functions and classes are written for diffmicro.exe application.
 #include "power_spectra.h"
 #include "diffmicro_display.h"
 #include "radial_storage_lut.h"
+#include "timecorr_gpu.h"
 #ifdef DIFFMICRO_WITH_MATLAB
 #include <engine.h>
 #endif
@@ -324,7 +325,11 @@ bool calc_power_spectra(INDEX dimy, INDEX dimx)
 	if (err != cudaSuccess)
 		printf("Error: %s\n", cudaGetErrorString(err));
 
-	if(0 != diffmicro_allocation(useri.execution_mode, nimages, dimy, dimx, dim_radial_lut, ram_radial_lut))
+	// time correlation on GPU: dedicated pipeline (timecorr_gpu.cu) with its own memory management
+	const bool flg_tc_gpu_pipeline = (DIFFMICRO_MODE_TIMECORRELATION == useri.execution_mode) &&
+		(HARDWARE_GPU == useri.hardware) && timecorr_gpu_pipeline_enabled();
+	if((false == flg_tc_gpu_pipeline) &&
+		 (0 != diffmicro_allocation(useri.execution_mode, nimages, dimy, dimx, dim_radial_lut, ram_radial_lut)))
 		{
 			std::cerr <<"error in allocating device memory"<<std::endl;
 			return false;
@@ -353,7 +358,8 @@ bool calc_power_spectra(INDEX dimy, INDEX dimx)
 	// printing execution main parameters
 	std::cout <<"number of images : "<<nimages<<std::endl;
 	std::cout <<"image size : "<<dimx<<" x "<<dimy<<std::endl;
-	std::cout <<"number of storable FFTs : "<<s_fft_images.numerosity<<std::endl<<std::endl;
+	if (false == flg_tc_gpu_pipeline)
+		std::cout <<"number of storable FFTs : "<<s_fft_images.numerosity<<std::endl<<std::endl;
 
 	std::cout <<"calculating power spectra ..."<<std::endl;
 	//---------------------------------------------------------------------
@@ -376,9 +382,20 @@ bool calc_power_spectra(INDEX dimy, INDEX dimx)
 		break;
 	case DIFFMICRO_MODE_TIMECORRELATION:
 		power_spectra_avg_counter = new unsigned int[useri.file_list.size()];
-		ram_power_spectra = new STORE_REAL[s_power_spectra.numerosity * dimx * dimy / 2];
-		calc_power_spectra_autocorr(dimy, dimx, nimages, image_mean, dimr, power_spectra_avg_counter,
+		if (true == flg_tc_gpu_pipeline)
+		{
+			if (false == calc_power_spectra_timecorr_gpu(dimy, dimx, nimages, image_mean, dimr, azh_avgs))
+			{
+				std::cerr << "error in the time correlation GPU pipeline" << std::endl;
+				return false;
+			}
+		}
+		else
+		{
+			ram_power_spectra = new STORE_REAL[s_power_spectra.numerosity * dimx * dimy / 2];
+			calc_power_spectra_autocorr(dimy, dimx, nimages, image_mean, dimr, power_spectra_avg_counter,
 				ram_power_spectra, azh_avgs);
+		}
 		for (INDEX i = 0; i < nimages; i++) 
 
 		{

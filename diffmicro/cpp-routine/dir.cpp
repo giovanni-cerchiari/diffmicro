@@ -31,13 +31,15 @@ This file is part of diffmicro.
 #endif
 
 /*!
-Returns the type (DT_DIR, DT_REG, ...) of a directory entry. On POSIX file systems
-that do not fill d_type (DT_UNKNOWN, e.g. some network file systems) stat() is used.
+Returns the type (DT_DIR, DT_REG, ...) of a directory entry. On POSIX systems stat() is used
+when d_type is not filled (DT_UNKNOWN, e.g. some network file systems) and for symbolic links,
+which are classified by their target.
 */
 static int entry_type(const std::string &dir, const dirent *entry)
 {
 #ifndef _WIN32
-	if (DT_UNKNOWN == entry->d_type)
+	// DT_UNKNOWN: file system does not fill d_type; DT_LNK: classify the target of symbolic links
+	if (DT_UNKNOWN == entry->d_type || DT_LNK == entry->d_type)
 	{
 		struct stat st;
 		std::string full = dir;

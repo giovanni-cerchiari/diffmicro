@@ -49,6 +49,12 @@ memory free of the threads
 */
 void power_spectra_to_azhavg_free();
 
+/*!
+Returns the integrator prepared by power_spectra_to_azhavg_init (NULL before it). Its weights
+(ind(), w(), wr()) define the azimuthal average as a linear map, used to evaluate it on the GPU.
+*/
+angular_integrator<MY_REAL, STORE_REAL>* power_spectra_to_azhavg_integrator();
+
 
 /*!
 This function organize the trivial parallelization over the azimuthal averages.

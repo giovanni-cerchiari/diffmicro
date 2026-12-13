@@ -100,6 +100,7 @@ set(CXX_SOURCES
 set(CUDA_SOURCES
   ${SRC}/correlation.cu
   ${SRC}/cpp-routine/cuda_init.cu
+  ${SRC}/timecorr_gpu.cu
   ${SRC}/memory_managment_timeseries_demo.cpp
   ${SRC}/timeavg_correlation_gpu.cpp      # #includes timecorr_demo.cu, which is therefore not listed
 )

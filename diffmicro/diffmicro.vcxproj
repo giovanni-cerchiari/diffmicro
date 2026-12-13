@@ -211,6 +211,7 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="correlation.h" />
+    <ClInclude Include="timecorr_gpu.h" />
     <ClInclude Include="cpp-routine\angular_avg.h" />
     <ClInclude Include="cpp-routine\angular_integ.h" />
     <ClInclude Include="cpp-routine\circular_index.h" />
@@ -260,6 +261,7 @@
     <CudaCompile Include="correlation.cu">
       <FileType>Document</FileType>
     </CudaCompile>
+    <CudaCompile Include="timecorr_gpu.cu" />
     <CudaCompile Include="cpp-routine\cuda_init.cu">
       <FileType>Document</FileType>
     </CudaCompile>

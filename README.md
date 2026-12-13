@@ -36,6 +36,12 @@ cmake --build build -j
 ./build/diffmicro path/to/user.txt
 ```
 The final plot through the MATLAB engine is optional: enable it with `-DDIFFMICRO_WITH_MATLAB=ON`.
+In "time correlation" mode on the GPU a dedicated pipeline is used (`diffmicro/timecorr_gpu.cu`, double precision):
+time-major storage without memory reshuffling, multithreaded image decoding overlapped with the GPU work,
+batched real-to-complex FFTs, and azimuthal averages computed on the GPU without temporary files when the data fit in the GPU memory.
+Set `DIFFMICRO_LEGACY_TIMECORR=1` to run the original implementation (e.g. for comparisons).
+`DIFFMICRO_TC_GROUP_FREQS=n` limits the wavevectors kept on the GPU at once (testing of the multi-group path).
+The number of image decoding threads is `NUMBER_THREAD_CPU`.
 On Linux the screen size used to place the windows is read from the environment variables `DIFFMICRO_SCREEN_WIDTH` and `DIFFMICRO_SCREEN_HEIGHT` (default 1920x1080).
 
 **Input** 
