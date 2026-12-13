@@ -341,3 +341,7 @@ healthchecksdb
 # CMake build trees
 build/
 build-*/
+
+# Doxygen output (cmake --build build --target doc writes into build/doc)
+doc/html/
+doc/latex/

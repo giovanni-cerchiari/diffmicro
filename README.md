@@ -71,6 +71,12 @@ Options:
   (`tests/cuda_faults/`) in the FIFO GPU and legacy time-correlation GPU paths must end the run with exit code 2 and
   remove its temporary files (skipped without a usable GPU).
 
+Source documentation (Doxygen): `cmake --build build --target doc` writes `build/doc/html/index.html` (sources of
+`diffmicro/`, `gui/src/`, `qtfigure/src/`, settings from the `Doxyfile` of the repository; needs `doxygen`, e.g.
+`apt install doxygen` or the conda-forge package, found when CMake configures the build folder). The generated HTML
+is no longer kept in the repository (`doc/html`, `doc/latex` were removed: about 10 MB that went stale with every
+source change; a CI job can publish it instead).
+
 In "time correlation" mode on the GPU a dedicated pipeline is used (`diffmicro/timecorr_gpu.cu`, double precision):
 time-major storage without memory reshuffling, multithreaded image decoding overlapped with the GPU work,
 batched real-to-complex FFTs, and azimuthal averages computed on the GPU without temporary files when the data fit in the GPU memory.

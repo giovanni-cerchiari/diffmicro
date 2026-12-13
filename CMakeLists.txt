@@ -299,3 +299,29 @@ if(DIFFMICRO_BUILD_GUI)
   set(DMGUI_BUILD_TESTS ${DIFFMICRO_BUILD_TESTS} CACHE BOOL "diffmicro-gui tests (Qt Test, run offscreen)")
   add_subdirectory(gui)
 endif()
+
+# ---- documentation (Doxygen) ------------------------------------------------------------------------
+# cmake --build build --target doc  ->  build/doc/html/index.html. Generated, not kept in the repository (it changes with
+# every source change). Settings: the Doxyfile of the repository (which, run by hand from the source folder, writes into
+# doc/, ignored by git); here only the input folders and the output folder are set.
+find_package(Doxygen QUIET)
+if(DOXYGEN_FOUND)
+  set(DIFFMICRO_DOXYFILE ${CMAKE_CURRENT_BINARY_DIR}/Doxyfile.doc)
+  file(WRITE ${DIFFMICRO_DOXYFILE}
+    "@INCLUDE = \"${CMAKE_CURRENT_SOURCE_DIR}/Doxyfile\"\n"
+    "OUTPUT_DIRECTORY = \"${CMAKE_CURRENT_BINARY_DIR}/doc\"\n"
+    "INPUT = \"${CMAKE_CURRENT_SOURCE_DIR}/diffmicro\" \"${CMAKE_CURRENT_SOURCE_DIR}/gui/src\" \"${CMAKE_CURRENT_SOURCE_DIR}/qtfigure/src\"\n"
+    "STRIP_FROM_PATH = \"${CMAKE_CURRENT_SOURCE_DIR}\"\n"
+    "WARN_LOGFILE = \"${CMAKE_CURRENT_BINARY_DIR}/doc/doxygen_warnings.txt\"\n")
+  add_custom_target(doc
+    COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/doc
+    COMMAND Doxygen::doxygen ${DIFFMICRO_DOXYFILE}
+    WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+    COMMENT "Doxygen documentation in ${CMAKE_CURRENT_BINARY_DIR}/doc/html"
+    VERBATIM)
+else()
+  add_custom_target(doc
+    COMMAND ${CMAKE_COMMAND} -E echo "Doxygen was not found when this build folder was configured: install doxygen and run cmake again"
+    COMMAND ${CMAKE_COMMAND} -E false
+    VERBATIM)
+endif()
