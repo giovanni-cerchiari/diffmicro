@@ -25,7 +25,12 @@ This program is using the following external libraries.
 External dependencies dlls should be placed either in the working directory of the program or in "C:\Windows\System32".
 
 **Build**
-A build of the program can be found in folder "bin" . The program was built with Visual Studio 2013 tools (v120) for x64 hardware (https://visualstudio.microsoft.com/vs/older-downloads/).
+The folder "bin" holds the Windows release 3.0 of the program (`bin/diffmicro_v_3_0.exe`, 2020), built with Visual Studio 2013
+tools (v120) for x64 hardware (https://visualstudio.microsoft.com/vs/older-downloads/). It predates the current sources (no
+`--progress`, `--check`, ... and none of the later fixes) and needs the DLLs listed above next to it.
+The old Visual Studio installer project (`Setup/Setup.vdproj`, 2021) was removed: it packaged DLLs from the folders of
+one developer's computer (OpenCV 3.0, ICU, MATLAB runtime) and could not be built elsewhere; a new Windows package
+(windeployqt) is planned.
 CMake (below) is now the primary build. The Visual Studio project `diffmicro/diffmicro.vcxproj` lists the new source files
 (`diffmicro/format/`, the configuration window and display files) but has not been rebuilt since the split.
 
