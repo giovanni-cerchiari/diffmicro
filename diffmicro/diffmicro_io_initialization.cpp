@@ -30,10 +30,10 @@ This file is part of diffmicro.
 */
 
 #include "stdafx.h"
-#include "diffmicro_io.h"
+#include "diffmicro_config_window.h"
 #include "keyboard_opencv.h"
 
-void diffmicro_user_interface::add_input_line(int n_cols, int n_rows, int line, int check_box_id, int label_id, std::string label, int variable_id, int variable_type, std::string defaultvalue)
+void diffmicro_config_window::add_input_line(int n_cols, int n_rows, int line, int check_box_id, int label_id, std::string label, int variable_id, int variable_type, std::string defaultvalue)
 {
 	bool flg;
 	ui_variable *uivar;
@@ -79,7 +79,7 @@ void diffmicro_user_interface::add_input_line(int n_cols, int n_rows, int line, 
 
 }
 
-void diffmicro_user_interface::add_button_line(int n_cols, int n_rows, int line, int check_box_id, int button_id, std::string label_true, std::string label_false, int variable_id, int variable_type, std::string defaultvalue)
+void diffmicro_config_window::add_button_line(int n_cols, int n_rows, int line, int check_box_id, int button_id, std::string label_true, std::string label_false, int variable_id, int variable_type, std::string defaultvalue)
 {
 	bool flg;
 	ui_variable *uivar;
@@ -127,9 +127,9 @@ void diffmicro_user_interface::add_button_line(int n_cols, int n_rows, int line,
 }
 
 
-void diffmicro_user_interface::initialize()
+void diffmicro_config_window::initialize()
 {
-	refresh = diffmicro_user_interface::keyboard_refresh;
+	refresh = diffmicro_config_window::keyboard_refresh;
 	//------------------------------------------------------------
 	/*!graphical initialization*/
 	int i;
@@ -163,7 +163,7 @@ void diffmicro_user_interface::initialize()
 
 	cv::cvtColor(panel, panel, cv::COLOR_GRAY2RGB);
 
-	cv::setMouseCallback(name, diffmicro_user_interface::callback_mouse, NULL);
+	cv::setMouseCallback(name, diffmicro_config_window::callback_mouse, NULL);
 
 
 

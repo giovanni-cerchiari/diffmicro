@@ -74,8 +74,8 @@ int popo_main(int argc, char* argv[])
 	if (false == flg_file_init) if (0 < path_ui.size()) useri.load(path_ui);
 
 	// start the graphical user interface
-	bool flg_gui_opened;
-	if (false == start_gui(path_ui, !flg_file_init, flg_gui_opened)) return 1;
+	// (start_gui, the configuration window of diffmicro, is part of the diffmicro program: the file is only loaded)
+	if (false == useri.load(path_ui)) return 1;
 
 	init_log(useri.file_list.size());
 	general_stw.start();

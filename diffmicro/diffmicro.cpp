@@ -66,6 +66,10 @@ only the upper half of the averaged power spectra.
 #include <utility>
 #include <vector>
 #include <sstream>
+#ifdef DIFFMICRO_WITH_OPENCV_GUI
+#include "diffmicro_config_window.h"
+#include "diffmicro_display_opencv.h"
+#endif
 
 static void print_usage(std::ostream &out)
 {
@@ -154,6 +158,61 @@ static void print_check_summary(std::ostream &out)
 		out << "note : start 0 : a run opens the configuration window" << std::endl;
 }
 
+/*This function decides whether the interactive configuration window is opened, and opens it if needed.
+If force_start_gui is false (file given on the command line) the file is only loaded, and the GUI is opened only if the file asks for it ("start 0").
+No window is created when the GUI is not opened.
+Returns false if the program must stop: invalid file (the file is not modified), or GUI requested but not available
+(build with DIFFMICRO_WITH_OPENCV_GUI=OFF, or no display). The reason is printed on std::cerr.
+In the GUI the user's file is written only after the values have been confirmed and checked with load().
+flg_gui_opened is set to true if the configuration window was shown.*/
+static bool start_gui(std::string file_ui, bool force_start_gui, bool &flg_gui_opened)
+{
+	std::string why, request;
+
+	flg_gui_opened = false;
+
+	if (false == force_start_gui)
+	{
+		// Non-interactive use: the configuration file was given on the command line.
+		// An invalid file is an error. It must not enter the GUI loop: with "start 1" all_setted()
+		// can be satisfied without a user (e.g. an empty image folder exists), so the loop would
+		// never end and would rewrite the user's file on every pass.
+		if (0 == file_ui.size())
+		{
+			std::cerr << "error : empty name of the configuration file" << std::endl;
+			return false;
+		}
+		if (false == useri.load(file_ui))
+		{
+			std::cerr << "error : invalid configuration file \"" << file_ui << "\" (see the message above). Nothing done, the file was not modified." << std::endl;
+			return false;
+		}
+		// "start 1": run with the values of the file, no window is created
+		if (true == useri.flg_start) return true;
+		// "start 0" in a valid file asks for the GUI
+		request = "the configuration file \"" + file_ui + "\" asks for it (\"start 0\")";
+	}
+	else
+	{
+		request = "no configuration file or --gui on the command line";
+	}
+
+	if (false == gui_display_available(why))
+	{
+		std::cerr << "error : the interactive configuration window was requested (" << request << "), but " << why << "." << std::endl
+			<< "        To run without windows use a valid configuration file with \"start 1\" : diffmicro <user.txt>" << std::endl;
+		return false;
+	}
+
+#ifdef DIFFMICRO_WITH_OPENCV_GUI
+	run_configuration_window(file_ui);
+	flg_gui_opened = true;
+	return true;
+#else
+	return false; // not reached: gui_display_available() is false without the GUI
+#endif
+}
+
 static int diffmicro_main(int argc, char* argv[])
 {
 	INDEX dimx, dimy;
@@ -168,6 +227,11 @@ static int diffmicro_main(int argc, char* argv[])
 	std::vector< std::pair<std::string, std::string> > overrides;
 	std::string usage_error;
 	int iarg;
+
+#ifdef DIFFMICRO_WITH_OPENCV_GUI
+	// GRAPH_MODE displays of this build (without it the computation runs without graphs)
+	diffmicro_display_install_opencv();
+#endif
 
 	// SIGINT / SIGTERM (Windows: Ctrl-C / Ctrl-Break) request a stop, acted upon at the next safe point
 	stop_handlers_install();

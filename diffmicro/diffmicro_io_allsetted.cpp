@@ -30,10 +30,10 @@ This file is part of diffmicro.
 */
 
 #include "stdafx.h"
-#include "diffmicro_io.h"
+#include "diffmicro_config_window.h"
 #include "dir.h"
 
-int diffmicro_user_interface::check_filename_set_box(int check_box_id, int path_id, int filename_id)
+int diffmicro_config_window::check_filename_set_box(int check_box_id, int path_id, int filename_id)
 {
 	int ret;
 	std::fstream fin;
@@ -69,7 +69,7 @@ int diffmicro_user_interface::check_filename_set_box(int check_box_id, int path_
 	return ret;
 }
 
-int diffmicro_user_interface::check_positive_integer_set_box(int check_box_id, int string_id)
+int diffmicro_config_window::check_positive_integer_set_box(int check_box_id, int string_id)
 {
 	int ret;
 	int num;
@@ -106,7 +106,7 @@ int diffmicro_user_interface::check_positive_integer_set_box(int check_box_id, i
 	return ret;
 }
 
-int diffmicro_user_interface::check_path_set_box(int check_box_id, int path_id)
+int diffmicro_config_window::check_path_set_box(int check_box_id, int path_id)
 {
 	int ret;
 	bool flg;
@@ -149,7 +149,7 @@ int diffmicro_user_interface::check_path_set_box(int check_box_id, int path_id)
 	return flg;
 }
 
-int diffmicro_user_interface::check_path_button_set_box(int check_box_id, int button_id, int path_id)
+int diffmicro_config_window::check_path_button_set_box(int check_box_id, int button_id, int path_id)
 {
 	bool flg;
 	ui_variable *butt;
@@ -168,7 +168,7 @@ int diffmicro_user_interface::check_path_button_set_box(int check_box_id, int bu
 }
 
 
-bool diffmicro_user_interface::all_setted()
+bool diffmicro_config_window::all_setted()
 {
 	bool flg;
 	int status = 1;
@@ -222,8 +222,8 @@ bool diffmicro_user_interface::all_setted()
 
 	if (0 == status)
 	{
-		flg_start = false;
-		set_bool(FLG_START, flg_start);
+		useri.flg_start = false;
+		set_bool(FLG_START, useri.flg_start);
 		return false;
 	}
 	else
