@@ -225,7 +225,7 @@ void pw_save_and_azth_avg(unsigned int *ram_radial_lut, INDEX starting_index,
 				for (int kk = 0; kk < npw; ++kk)
 				{
 					display_update_azhavg(dimr, &(azh_avgs[(kk + starting_index) * dimr]));
-					waitkeyboard(10);
+					display_wait(10);
 				}
 			}
 			//-------------------------------------------------------------------
@@ -314,7 +314,7 @@ bool calc_power_spectra(INDEX dimy, INDEX dimx)
 	if (useri.flg_graph_mode)
 	{
 		display_radial_lut(dimy, dimx, dim_radial_lut, ram_radial_lut);
-		waitkeyboard(10);
+		display_wait(10);
 	}
 	//--------------------------------------------------------------------
 
@@ -377,7 +377,7 @@ bool calc_power_spectra(INDEX dimy, INDEX dimx)
 		calc_power_spectra_fifo(nimages, useri_dist_max, image_mean, dimr,
 			                      power_spectra_avg_counter, ram_power_spectra, azh_avgs);
 		if (useri.flg_graph_mode)
-			display_average(useri.file_list.size(), power_spectra_avg_counter, &average_counter_window, &average_counter_scatter, &x_avg_counter, &y_avg_counter, "avg counter");
+			display_average_counter(useri.file_list.size(), power_spectra_avg_counter);
 
 		break;
 	case DIFFMICRO_MODE_TIMECORRELATION:
@@ -409,8 +409,8 @@ bool calc_power_spectra(INDEX dimy, INDEX dimx)
 	}
 	if (useri.flg_graph_mode)
 	{
-		display_average(useri.file_list.size(), image_mean, &average_window, &average_scatter, &x_avg, &y_avg, "average intensity");
-		waitkeyboard(100);
+		display_image_mean(useri.file_list.size(), image_mean);
+		display_wait(100);
 	}
 
 	std::cout << "... power spectra calculated" << std::endl;
@@ -671,7 +671,7 @@ void power_spectra_from_dev(INDEX n_pw, unsigned int* ram_radial_lut, STORE_REAL
 		for (int kk = 0; kk < n_pw; ++kk)
 		{
 			display_power_spectrum_r(kk + start_dist_display, &(power_spectrum_r[kk * s_power_spectra.dim]));
-			waitkeyboard(10);
+			display_wait(10);
 		}
 	}
 	//---------------------------------------------------------------

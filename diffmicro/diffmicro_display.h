@@ -33,60 +33,42 @@ This file is part of diffmicro.
 #ifndef _DIFFMICRO_DISPLAY_H_
 #define _DIFFMICRO_DISPLAY_H_
 
+/*!
+Display of intermediate results during the computation ("GRAPH_MODE 1" in the configuration file).
+
+This interface uses no OpenCV type, so that the computation code does not depend on the GUI.
+The functions open windows only after open_graph_mode() has been called, which main() does only when the
+configuration file asks for it explicitly (GRAPH_MODE 1). With the CMake option DIFFMICRO_WITH_OPENCV_GUI=OFF
+graph_mode_available() is false and the other functions do nothing.
+*/
+
 #include "global_define.h"
-#include "figure_opencv.h"
+#include <string>
 
+/*! true if the display of the images read from disk is active (unused: always false, as in the original code)*/
 extern bool flg_display_read;
-extern INDEX display_read_mat_dimx;
-extern INDEX display_read_mat_dimy;
-extern double *display_read_mat;
-extern window_display_opencv *read_image_window;
 
-extern double *display_pw_mat;
+/*!true if this build of diffmicro can open windows (CMake option DIFFMICRO_WITH_OPENCV_GUI)*/
+bool graph_mode_available();
+/*!Returns true if windows can be opened now: GUI compiled in and, on Linux/Unix, a display (DISPLAY or WAYLAND_DISPLAY).
+If false, why is set to a message for the user.*/
+bool gui_display_available(std::string &why);
 
-
-extern window_display_opencv *average_counter_window;
-extern scatter_opencv *average_counter_scatter;
-extern double *x_avg_counter;
-extern double *y_avg_counter;
-extern window_display_opencv *average_window;
-extern scatter_opencv *average_scatter;
-extern double *x_avg;
-extern double *y_avg;
-
-/*!This function must be called to initialize the display enviroment of diffmicro.*/
-void initilize_display(INDEX dimx, INDEX dimy, INDEX dimfile);
+/*!Opens the display windows of GRAPH_MODE. It must be called only if the user asked for GRAPH_MODE.*/
+void open_graph_mode(INDEX dimx, INDEX dimy, INDEX dimfile);
+/*!Closes the display windows of GRAPH_MODE (no-op if open_graph_mode() was not called).*/
+void close_graph_mode();
+/*!Lets the GRAPH_MODE windows refresh for delay_ms milliseconds. It never waits for the user.*/
+void display_wait(int delay_ms);
 
 void display_read(unsigned short *img);
 void display_execution_map(INDEX dimfilelist, unsigned char *exe_map);
 void update_execution_map(INDEX dimfilelist, unsigned char* exe_map);
 
-template<typename TYPE>
-void display_average(INDEX dimfilelist, TYPE *average,	window_display_opencv **win, scatter_opencv **sc, double **x, double **y, std::string ylabel)
-{
-	INDEX i;
-	axes_opencv *axes;
-
-	*sc = new scatter_opencv;
-	*x= new double[dimfilelist];
-	*y = new double[dimfilelist];
-	(*sc)->dimpoint = dimfilelist;
-	(*sc)->x = *x;
-	(*sc)->y = *y;
-	(*sc)->label = ylabel;
-	for (i = 0; i < dimfilelist; ++i)
-	{
-		(*x)[i] = (double)(i);
-		(*y)[i] = (double)(average[i]);
-		//		std::cerr << "i=" << x_avg_counter[i] << "\ty = " << y_avg_counter[i] << std::endl;
-	}
-	*win = plot(-1, *sc);
-	axes = get_axes(*win);
-	axes->xlabel = "time distance";
-	axes->ylabel = ylabel;
-
-	(*win)->show();
-}
+/*!plot of the number of averages for each lag*/
+void display_average_counter(INDEX dimfilelist, unsigned int *counter);
+/*!plot of the image means*/
+void display_image_mean(INDEX dimfilelist, STORE_REAL *image_mean);
 
 void display_power_spectrum_r(INDEX dist, STORE_REAL *pw);
 void display_power_spectrum_normal(INDEX dist, STORE_REAL *pw);
@@ -94,11 +76,5 @@ void display_radial_lut(INDEX dimy, INDEX dimx, INDEX dim_radial_lut, unsigned i
 
 void display_open_azhavg(INDEX dimr);
 void display_update_azhavg(INDEX dimr, double* azhavg);
-
-/*!This function must be called at the end of the program to free the memory used for display.*/
-void close_display();
-
-
-
 
 #endif

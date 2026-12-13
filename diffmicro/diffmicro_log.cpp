@@ -62,7 +62,7 @@ void print_log(std::ostream &out, INDEX &dimy, INDEX &dimx)
 	out <<"#_images:\t"<<useri.file_list.size()<<std::endl;
 	out <<"image_size:\t"<<dimx<<"\t"<<dimy<<std::endl;
 	out <<"#_storable_FFT:\t"<<s_power_spectra.numerosity<<std::endl;
-	out <<"#_averages_requested:\t"<<useri.get_int(N_PW_AVERAGES)<<std::endl;
+	out <<"#_averages_requested:\t"<<useri.n_pw_averages<<std::endl; // (was read back from the GUI control, which held the same value)
 	out <<"#_computed_FFTs:\t"<<n_computed_fft<<std::endl;
 	out <<"#_computed_differences:\t"<<n_computed_diff<<std::endl;
 	out <<std::endl<<"ELAPSED_TIMES"<<std::endl;

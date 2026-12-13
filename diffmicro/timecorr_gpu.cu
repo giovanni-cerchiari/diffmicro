@@ -411,7 +411,7 @@ void output_lag(INDEX m, double* row_lut, std::vector<double>& normal, INDEX dim
 	if (useri.flg_graph_mode)
 	{
 		display_power_spectrum_r(m, row_lut);
-		waitkeyboard(10);
+		display_wait(10);
 	}
 	if (useri.flg_write_power_spectra)
 	{
@@ -423,7 +423,7 @@ void output_lag(INDEX m, double* row_lut, std::vector<double>& normal, INDEX dim
 	if (useri.flg_graph_mode && useri.flg_write_azimuthal_avg)
 	{
 		display_update_azhavg(dimr, &(azh_avgs[m * dimr]));
-		waitkeyboard(10);
+		display_wait(10);
 	}
 }
 

@@ -4,8 +4,12 @@
 #   cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 #   cmake --build build -j
 #
-# Dependencies: CUDA toolkit (cudart, cufft), FFTW3 (double + float + threads), OpenCV (core, imgproc, imgcodecs, highgui).
+# Dependencies: CUDA toolkit (cudart, cufft), FFTW3 (double + float + threads), OpenCV (core, imgproc, imgcodecs;
+# highgui only with DIFFMICRO_WITH_OPENCV_GUI=ON).
 # Optional: MATLAB engine for the final plot (-DDIFFMICRO_WITH_MATLAB=ON).
+#
+# -DDIFFMICRO_WITH_OPENCV_GUI=OFF builds a command-line-only program (no OpenCV highgui, no windows):
+# "diffmicro user.txt" with "start 1" and "GRAPH_MODE 0" is the only way to run it.
 
 cmake_minimum_required(VERSION 3.18)
 
@@ -20,6 +24,7 @@ endif()
 project(diffmicro LANGUAGES CXX CUDA)
 
 option(DIFFMICRO_WITH_MATLAB "Plot the azimuthal averages through the MATLAB engine at the end of the run" OFF)
+option(DIFFMICRO_WITH_OPENCV_GUI "Old OpenCV configuration window and GRAPH_MODE displays (needs OpenCV highgui)" ON)
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
@@ -31,7 +36,11 @@ set(CMAKE_CUDA_STANDARD 17)
 set(CMAKE_CUDA_STANDARD_REQUIRED ON)
 
 find_package(CUDAToolkit REQUIRED)
-find_package(OpenCV REQUIRED COMPONENTS core imgproc imgcodecs highgui)
+if(DIFFMICRO_WITH_OPENCV_GUI)
+  find_package(OpenCV REQUIRED COMPONENTS core imgproc imgcodecs highgui)
+else()
+  find_package(OpenCV REQUIRED COMPONENTS core imgproc imgcodecs)
+endif()
 find_package(Threads REQUIRED)
 
 # ---- FFTW3 (double, float, threads) -------------------------------------------
@@ -67,12 +76,26 @@ set(CXX_SOURCES
   ${SRC}/diffmicro.cpp
   ${SRC}/diffmicro_display.cpp
   ${SRC}/diffmicro_io.cpp
-  ${SRC}/diffmicro_io_allsetted.cpp
-  ${SRC}/diffmicro_io_initialization.cpp
   ${SRC}/diffmicro_io_load.cpp
   ${SRC}/diffmicro_log.cpp
-  ${SRC}/diffmicro_ui.cpp
   ${SRC}/diffmicro_valid_images.cpp
+  ${SRC}/power_spectra.cpp
+  ${SRC}/radial_storage_lut.cpp
+  ${SRC}/stdafx.cpp
+  ${SRC}/test_Cpu_Gpu.cpp
+  ${SRC}/timeavg_by_correlation.cpp
+)
+# compiled with nvcc in the Visual Studio project ("CudaCompile")
+set(CUDA_SOURCES
+  ${SRC}/correlation.cu
+  ${SRC}/cpp-routine/cuda_init.cu
+  ${SRC}/timecorr_gpu.cu
+)
+# old OpenCV GUI (configuration window, GRAPH_MODE displays) and the demo code that uses its figures
+set(GUI_CXX_SOURCES
+  ${SRC}/diffmicro_io_allsetted.cpp
+  ${SRC}/diffmicro_io_initialization.cpp
+  ${SRC}/diffmicro_ui.cpp
   ${SRC}/display_opencv/analysis_opencv.cpp
   ${SRC}/display_opencv/button_opencv.cpp
   ${SRC}/display_opencv/configure_gui_opencv.cpp
@@ -89,18 +112,9 @@ set(CXX_SOURCES
   ${SRC}/display_opencv/window_control_opencv.cpp
   ${SRC}/display_opencv/window_display_opencv.cpp
   ${SRC}/display_opencv/window_history_opencv.cpp
-  ${SRC}/power_spectra.cpp
-  ${SRC}/radial_storage_lut.cpp
-  ${SRC}/stdafx.cpp
-  ${SRC}/test_Cpu_Gpu.cpp
-  ${SRC}/timeavg_by_correlation.cpp
   ${SRC}/timeavg_by_correlation_demo.cpp
 )
-# compiled with nvcc in the Visual Studio project ("CudaCompile")
-set(CUDA_SOURCES
-  ${SRC}/correlation.cu
-  ${SRC}/cpp-routine/cuda_init.cu
-  ${SRC}/timecorr_gpu.cu
+set(GUI_CUDA_SOURCES
   ${SRC}/memory_managment_timeseries_demo.cpp
   ${SRC}/timeavg_correlation_gpu.cpp      # #includes timecorr_demo.cu, which is therefore not listed
 )
@@ -109,10 +123,16 @@ set_source_files_properties(
   ${SRC}/timeavg_correlation_gpu.cpp
   PROPERTIES LANGUAGE CUDA)
 
-add_executable(diffmicro ${CXX_SOURCES} ${CUDA_SOURCES})
+if(DIFFMICRO_WITH_OPENCV_GUI)
+  add_executable(diffmicro ${CXX_SOURCES} ${CUDA_SOURCES} ${GUI_CXX_SOURCES} ${GUI_CUDA_SOURCES})
+  target_compile_definitions(diffmicro PRIVATE DIFFMICRO_WITH_OPENCV_GUI)
+  target_include_directories(diffmicro PRIVATE ${SRC}/display_opencv)
+else()
+  add_executable(diffmicro ${CXX_SOURCES} ${CUDA_SOURCES})
+endif()
 
 target_include_directories(diffmicro PRIVATE
-  ${SRC} ${SRC}/cpp-routine ${SRC}/display_opencv
+  ${SRC} ${SRC}/cpp-routine
   ${FFTW3_INCLUDE_DIR} ${OpenCV_INCLUDE_DIRS})
 
 target_link_libraries(diffmicro PRIVATE

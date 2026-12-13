@@ -71,10 +71,11 @@ int popo_main(int argc, char* argv[])
 		flg_file_init = false;
 	}
 
-	if (0 < path_ui.size())	if (true == useri.load(path_ui)) useri.variables_to_gui();
+	if (false == flg_file_init) if (0 < path_ui.size()) useri.load(path_ui);
 
 	// start the graphical user interface
-	start_gui(path_ui, !flg_file_init);
+	bool flg_gui_opened;
+	if (false == start_gui(path_ui, !flg_file_init, flg_gui_opened)) return 1;
 
 	init_log(useri.file_list.size());
 	general_stw.start();

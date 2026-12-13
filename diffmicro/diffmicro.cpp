@@ -59,7 +59,19 @@ only the upper half of the averaged power spectra.
 #include "power_spectra.h"
 #include "diffmicro_log.h"
 #include "correlation.h"
+#include "diffmicro_display.h"
 
+static void print_usage(std::ostream &out)
+{
+	out << "usage : diffmicro [--gui] [user.txt]" << std::endl
+		<< "  diffmicro user.txt        run with the configuration file; no window is opened unless the file" << std::endl
+		<< "                            asks for it (\"start 0\": configuration window, \"GRAPH_MODE 1\": graphs)" << std::endl
+		<< "  diffmicro                 open the configuration window (preloaded from ./user.txt if valid)" << std::endl
+		<< "  diffmicro --gui user.txt  open the configuration window preloaded from user.txt" << std::endl
+		<< "  diffmicro --help          this message" << std::endl;
+	if (false == graph_mode_available())
+		out << "This build has no graphical interface (DIFFMICRO_WITH_OPENCV_GUI=OFF): only \"diffmicro user.txt\" with \"start 1\" and \"GRAPH_MODE 0\" works." << std::endl;
+}
 
  int main(int argc, char* argv[])
 	// argc = number of strings for starting the program = 2
@@ -72,7 +84,43 @@ only the upper half of the averaged power spectra.
 	INDEX dimx, dimy;
 	unsigned short *im = NULL;
 	std::string path_ui;
-	bool flg_file_init;
+	std::string why;
+	bool flg_file_init = false;
+	bool flg_gui_requested = false;
+	bool flg_gui_opened = false;
+	int iarg;
+
+	for (iarg = 1; iarg < argc; ++iarg)
+	{
+		std::string arg(argv[iarg]);
+		if (("-h" == arg) || ("--help" == arg))
+		{
+			print_usage(std::cout);
+			return 0;
+		}
+		else if ("--gui" == arg)
+		{
+			flg_gui_requested = true;
+		}
+		else if ((1 < arg.size()) && ('-' == arg[0]))
+		{
+			std::cerr << "error : unknown option " << arg << std::endl;
+			print_usage(std::cerr);
+			return EXIT_FAILURE;
+		}
+		else if (false == flg_file_init)
+		{
+			path_ui = arg;
+			flg_file_init = true;
+		}
+		else
+		{
+			std::cerr << "error : more than one configuration file on the command line (" << path_ui << ", " << arg << ")" << std::endl;
+			print_usage(std::cerr);
+			return EXIT_FAILURE;
+		}
+	}
+	if (false == flg_file_init) path_ui = "user.txt";
 	
 	std::cout <<"==============================================================="<<std::endl;
 	std::cout <<"diffmicro  Copyright (C) 2011  Giovanni Cerchiari"<<std::endl;
@@ -82,30 +130,33 @@ only the upper half of the averaged power spectra.
 	std::cout <<"under certain conditions;  visit : https://www.gnu.org/licenses/ for details."<<std::endl;
 	std::cout <<"==============================================================="<<std::endl;
 	
-	if (1 < argc)
+	// The configuration window is opened only on request: no file on the command line, --gui,
+	// or "start 0" in the file (decided in start_gui). Otherwise no window is created.
+	const bool flg_interactive = (false == flg_file_init) || (true == flg_gui_requested);
+	if (true == flg_interactive)
 	{
-		path_ui = argv[1];
-		flg_file_init = true;
+		if (false == gui_display_available(why))
+		{
+			std::cerr << "error : the interactive configuration window was requested (no configuration file or --gui), but " << why << "." << std::endl
+				<< "        To run without windows use a valid configuration file with \"start 1\" : diffmicro <user.txt>" << std::endl;
+			return EXIT_FAILURE;
+		}
+		// preload the file (if it exists) into the window. With a file and no --gui, start_gui loads it
+		// (once, so that its error messages are not repeated)
+		if (0 < path_ui.size())	useri.load(path_ui);
 	}
-	else
-	{
-		path_ui = "user.txt";
-		flg_file_init = false;
-	}
-
-	// interactive use: preload user.txt (if valid) into the GUI. With a file on the command line
-	// start_gui loads it (once, so that its error messages are not repeated)
-	if (false == flg_file_init)
-		if (0 < path_ui.size())	if (true == useri.load(path_ui))
-			useri.variables_to_gui();
 
 	// start the graphical user interface (only if requested), or stop if the configuration file is invalid
-	if (false == start_gui(path_ui, !flg_file_init)) return EXIT_FAILURE;
+	if (false == start_gui(path_ui, flg_interactive, flg_gui_opened)) return EXIT_FAILURE;
 
-	if (useri.flg_graph_mode)
-		init_figure_enviroment();
+	// graphs during the computation only if the file asks for them explicitly (GRAPH_MODE 1)
+	if ((true == useri.flg_graph_mode) && (false == gui_display_available(why)))
+	{
+		std::cerr << "error : the configuration file asks for graphs during the computation (GRAPH_MODE 1), but " << why << "." << std::endl
+			<< "        Set GRAPH_MODE 0 to run without windows." << std::endl;
+		return EXIT_FAILURE;
+	}
 
-	
 
 	init_log(useri.file_list.size());
 	general_stw.start();
@@ -114,7 +165,7 @@ only the upper half of the averaged power spectra.
 	//std::string path = "C:\\samples\\performance_image 512\\pippo_0000.tif";
 	load_image(useri.file_list[0], dimy, dimx, false, im, false);
 	if (useri.flg_graph_mode)
-		initilize_display(dimx, dimy, useri.file_list.size());
+		open_graph_mode(dimx, dimy, useri.file_list.size());
 	im = new unsigned short[dimx*dimy];
 	load_image(useri.file_list[0], dimy, dimx, true, im, useri.flg_graph_mode);
 
@@ -165,13 +216,14 @@ only the upper half of the averaged power spectra.
 	print_log(fout, dimy, dimx);
 	fout.close();
 
-	waitkeyboard(10);
 	//--------------------------------------------------------------
-	close_display();
+	close_graph_mode(); // no-op without GRAPH_MODE 1
 	delete[] im;
 	close_log();
 #ifdef _WIN32
-	system("pause");
+	// keep the console open only for interactive use (e.g. started with a double click); never when
+	// started from a script or another program with a configuration file
+	if (true == flg_gui_opened) system("pause");
 #endif
 //	delete[] im_default;
 	return 0;

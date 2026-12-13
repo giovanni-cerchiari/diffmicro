@@ -36,6 +36,8 @@ cmake --build build -j
 ./build/diffmicro path/to/user.txt
 ```
 The final plot through the MATLAB engine is optional: enable it with `-DDIFFMICRO_WITH_MATLAB=ON`.
+The old OpenCV graphical interface (configuration window, `GRAPH_MODE` displays) is optional: `-DDIFFMICRO_WITH_OPENCV_GUI=OFF`
+builds a command-line-only program that does not need OpenCV highgui (servers, clusters, machines without a display).
 In "time correlation" mode on the GPU a dedicated pipeline is used (`diffmicro/timecorr_gpu.cu`, double precision):
 time-major storage without memory reshuffling, multithreaded image decoding overlapped with the GPU work,
 batched real-to-complex FFTs, and azimuthal averages computed on the GPU without temporary files when the data fit in the GPU memory.
@@ -53,6 +55,13 @@ A log file is created after execution of the program which contains some informa
 
 **Usage**
 The program needs a user_interface "option.txt" input file to initialize the starting parameters. The file should be sent to the program as argv. Do not use spaces in the path. If run without the file, a graphical user interface will help creating it. The GUI creates the file, which is then reloaded to start the computation. By using the argv option, the program can be run via matlab or a bash file. A sample of matlab code is uploaded in the repository.
+
+`diffmicro user.txt` with a valid file containing `start 1` runs without opening any window and without waiting for the user,
+also on a machine without a display; an invalid file stops the program with an error (exit code 1) and is not modified.
+Windows are opened only on request: the configuration window when the program is started without a file, with `--gui`
+(`diffmicro --gui user.txt` opens it preloaded with the file), or when the file contains `start 0`; graphs during the
+computation only with `GRAPH_MODE 1` in the file. If windows are requested but cannot be opened (no display, or a build
+with `DIFFMICRO_WITH_OPENCV_GUI=OFF`) the program prints the reason and exits with code 1. `diffmicro --help` lists the options.
 
 **License**
 Diffmicro is free software: it can be redistributed or modified under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or any later version.

@@ -35,7 +35,11 @@ This functions and classes are written for diffmicro.exe application.
 */
 #include "stdafx.h"
 #include "diffmicro_io.h"
+#ifdef DIFFMICRO_WITH_OPENCV_GUI
 #include "figure_opencv.h"
+#endif
+#include <opencv2/core.hpp>
+#include <opencv2/imgcodecs.hpp>
 #include <cstdio>
 
 
@@ -100,9 +104,13 @@ bool comp_str(std::string &st1, std::string &st2)
 
 diffmicro_user_interface::diffmicro_user_interface()
 {
+#ifdef DIFFMICRO_WITH_OPENCV_GUI
+	// the configuration window is created only on request (init_gui), never when a valid file is given
+	flg_gui_initialized = false;
+	active_variable = NULL;
+	name = "";
+#endif
 
-	initialize();
-	
 	first_image = 0;
 	last_image = 0;
 	n_pw_averages = 0;
@@ -121,6 +129,8 @@ diffmicro_user_interface::diffmicro_user_interface()
 
 	flg_start = false;
 	flg_execution_mode = true;
+	// no window during the computation unless the file asks for it (GRAPH_MODE 1)
+	flg_graph_mode = false;
 	//execution_mode = DIFFMICRO_MODE_FIFO;
 	//execution_mode = DIFFMICRO_MODE_TIMECORRELATION;
 }
@@ -128,6 +138,7 @@ diffmicro_user_interface::diffmicro_user_interface()
 
 diffmicro_user_interface::~diffmicro_user_interface()
 {
+#ifdef DIFFMICRO_WITH_OPENCV_GUI
 	while (0 < option.size())
 	{
 		delete *(option.begin());
@@ -135,8 +146,10 @@ diffmicro_user_interface::~diffmicro_user_interface()
 	}
 	panel.deallocate();
 	if (0<name.size())	cv::destroyWindow(name);
+#endif
 }
 
+#ifdef DIFFMICRO_WITH_OPENCV_GUI
 ui_variable* diffmicro_user_interface::get_variable(int id)
 {
 	std::list<ui_variable*>::iterator it, end;
@@ -216,6 +229,7 @@ bool diffmicro_user_interface::set_string(int id, std::string value)
 	var->control->set_value(&value);
 	return true;
 }
+#endif // DIFFMICRO_WITH_OPENCV_GUI
 
 
 
@@ -374,6 +388,7 @@ bool load_image(std::string &filename, INDEX &dimy, INDEX &dimx, bool read_im, u
 	return true;
 }
 
+#ifdef DIFFMICRO_WITH_OPENCV_GUI
 
 
 void diffmicro_user_interface::resize_window(unsigned int display_dimx, unsigned int display_dimy)
@@ -533,50 +548,25 @@ void diffmicro_user_interface::close_window()
 	if (0<name.size())	cv::destroyWindow(name);
 	name = "";
 }
+#endif // DIFFMICRO_WITH_OPENCV_GUI
 
-bool start_gui(std::string file_ui, bool force_start_gui)
+#ifdef DIFFMICRO_WITH_OPENCV_GUI
+void diffmicro_user_interface::init_gui()
+{
+	if (true == flg_gui_initialized) return;
+	initialize();
+	flg_gui_initialized = true;
+}
+
+/*!Interactive configuration window: the GUI helps to create/modify the file.
+The user must press start to confirm the values (also when they come from a valid file).*/
+static void run_configuration_window(std::string file_ui)
 {
 	ui_variable *var;
 	bool flg;
 	std::string file_check;
 
-	if (false == force_start_gui)
-	{
-		// Non-interactive use: the configuration file was given on the command line.
-		// An invalid file is an error. It must not enter the GUI loop: with "start 1" all_setted()
-		// can be satisfied without a user (e.g. an empty image folder exists), so the loop would
-		// never end and would rewrite the user's file on every pass.
-		if (0 == file_ui.size())
-		{
-			std::cerr << "error : empty name of the configuration file" << std::endl;
-			return false;
-		}
-		if (false == useri.load(file_ui))
-		{
-			std::cerr << "error : invalid configuration file \"" << file_ui << "\" (see the message above). Nothing done, the file was not modified." << std::endl;
-			return false;
-		}
-		// the GUI controls must hold the values also without GUI: keyboard_refresh (used by waitkeyboard,
-		// e.g. at the end of main) waits until all_setted() is true
-		useri.variables_to_gui();
-		// "start 0" in a valid file asks for the GUI
-		// (the options window, created by the useri constructor, must be closed as at the end of the GUI path:
-		// with an open window waitkeyboard(0), e.g. on a null image in image_to_dev_gpu, waits for a key forever)
-		if (true == useri.flg_start)
-		{
-			// the GUI checks must pass as well: otherwise waitkeyboard at the end of the run would wait forever
-			if (false == useri.all_setted())
-			{
-				std::cerr << "error : invalid configuration file \"" << file_ui << "\" (a value is refused by the options window, e.g. a thread number). Nothing done, the file was not modified." << std::endl;
-				return false;
-			}
-			useri.close_window();
-			return true;
-		}
-	}
-
-	// Interactive use: the GUI helps to create/modify the file.
-	// The user must press start to confirm the values (also when they come from a valid file).
+	useri.init_gui();
 	useri.variables_to_gui();
 	flg = false;
 	var = useri.get_variable(FLG_START); var->control->set_value(&flg);
@@ -608,7 +598,55 @@ bool start_gui(std::string file_ui, bool force_start_gui)
 	}
 
 	useri.close_window();
+}
+#endif // DIFFMICRO_WITH_OPENCV_GUI
+
+bool start_gui(std::string file_ui, bool force_start_gui, bool &flg_gui_opened)
+{
+	std::string why, request;
+
+	flg_gui_opened = false;
+
+	if (false == force_start_gui)
+	{
+		// Non-interactive use: the configuration file was given on the command line.
+		// An invalid file is an error. It must not enter the GUI loop: with "start 1" all_setted()
+		// can be satisfied without a user (e.g. an empty image folder exists), so the loop would
+		// never end and would rewrite the user's file on every pass.
+		if (0 == file_ui.size())
+		{
+			std::cerr << "error : empty name of the configuration file" << std::endl;
+			return false;
+		}
+		if (false == useri.load(file_ui))
+		{
+			std::cerr << "error : invalid configuration file \"" << file_ui << "\" (see the message above). Nothing done, the file was not modified." << std::endl;
+			return false;
+		}
+		// "start 1": run with the values of the file, no window is created
+		if (true == useri.flg_start) return true;
+		// "start 0" in a valid file asks for the GUI
+		request = "the configuration file \"" + file_ui + "\" asks for it (\"start 0\")";
+	}
+	else
+	{
+		request = "no configuration file or --gui on the command line";
+	}
+
+	if (false == gui_display_available(why))
+	{
+		std::cerr << "error : the interactive configuration window was requested (" << request << "), but " << why << "." << std::endl
+			<< "        To run without windows use a valid configuration file with \"start 1\" : diffmicro <user.txt>" << std::endl;
+		return false;
+	}
+
+#ifdef DIFFMICRO_WITH_OPENCV_GUI
+	run_configuration_window(file_ui);
+	flg_gui_opened = true;
 	return true;
+#else
+	return false; // not reached: gui_display_available() is false without the GUI
+#endif
 }
 
 

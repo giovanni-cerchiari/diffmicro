@@ -36,11 +36,13 @@ This functions are written for diffmicro.exe application.
 */
 
 #include "correlation.h"
-#include "figure_opencv.h"
 #include "device_launch_parameters.h"
-
+#ifdef DIFFMICRO_WITH_OPENCV_GUI
+// debug display of image_to_dev_gpu (flg_debug == true, never used in a normal run)
+#include "figure_opencv.h"
 window_display_opencv *fft_window(NULL);
 window_display_opencv *image_window(NULL);
+#endif
 double *image_l(NULL);
 double *module_fft(NULL);
 double *phase_fft(NULL);
@@ -800,6 +802,7 @@ int image_to_dev_gpu(SIGNED_INDEX ind_fifo, STORE_REAL &mean, unsigned short *im
 	else
 		dev_store_ptr = &(dev_images_gpu[ind_fifo * s_fft_images.dim]);
 
+#ifdef DIFFMICRO_WITH_OPENCV_GUI
 	if (true == flg_debug)
 	{
 		double *img[2];
@@ -821,6 +824,7 @@ int image_to_dev_gpu(SIGNED_INDEX ind_fifo, STORE_REAL &mean, unsigned short *im
 			fft_window->colormap = cv::COLORMAP_HSV;
 		}
 	}
+#endif
 
 	INDEX i;
 	int ret = 0;
@@ -833,6 +837,7 @@ int image_to_dev_gpu(SIGNED_INDEX ind_fifo, STORE_REAL &mean, unsigned short *im
 
 	
 
+#ifdef DIFFMICRO_WITH_OPENCV_GUI
 	if (true == flg_debug)
 	{
 		cudaMemcpy(tmp_display_i16, dev_im_gpu, s_load_image.memory_one, cudaMemcpyDeviceToHost);
@@ -840,6 +845,7 @@ int image_to_dev_gpu(SIGNED_INDEX ind_fifo, STORE_REAL &mean, unsigned short *im
 		image_window->show();
 		waitkeyboard();
 	}
+#endif
 
  time_fft_norm.start();
 
@@ -850,6 +856,7 @@ int image_to_dev_gpu(SIGNED_INDEX ind_fifo, STORE_REAL &mean, unsigned short *im
 	short_to_real_with_gain<<<s_load_image.cexe.nbk, s_load_image.cexe.nth>>>
 		                      (s_load_image.dim ,dev_im_gpu, (CUFFT_REAL)(one_over_fft_norm / 65536.), dev_fft_gpu);
 	cudaDeviceSynchronize();
+#ifdef DIFFMICRO_WITH_OPENCV_GUI
 	if (true == flg_debug)
 	{
 		cudaMemcpy(tmp_display_cpx, dev_fft_gpu, s_fft.memory_one, cudaMemcpyDeviceToHost);
@@ -859,6 +866,7 @@ int image_to_dev_gpu(SIGNED_INDEX ind_fifo, STORE_REAL &mean, unsigned short *im
 		fft_window->show();
 		waitkeyboard();
 	}
+#endif
 
 
 
@@ -888,8 +896,8 @@ int image_to_dev_gpu(SIGNED_INDEX ind_fifo, STORE_REAL &mean, unsigned short *im
 			mean = 1.;
 			mean_tmp = 1.;
 			ret = 1;
-			// pause (until ESC) only in graphic mode: without windows cv::waitKey(0) can block forever
-			if (useri.flg_graph_mode) waitkeyboard(0);
+			// (a waitkeyboard(0) was here: it waited for a key in a window that may not exist.
+			//  The caller reports the null image, the run goes on without user interaction.)
 		}
 	mean_tmp =	(CUFFT_REAL)(1./mean_tmp);
 	
@@ -902,6 +910,7 @@ int image_to_dev_gpu(SIGNED_INDEX ind_fifo, STORE_REAL &mean, unsigned short *im
 
 	
 
+#ifdef DIFFMICRO_WITH_OPENCV_GUI
 	if (true == flg_debug)
 	{
 		cudaMemcpy(tmp_display_cpx, dev_fft_gpu, s_fft.memory_one, cudaMemcpyDeviceToHost);
@@ -935,6 +944,7 @@ int image_to_dev_gpu(SIGNED_INDEX ind_fifo, STORE_REAL &mean, unsigned short *im
 		fft_window->show();
 		waitkeyboard(5);
 	}
+#endif
 
 	++n_computed_fft;
 

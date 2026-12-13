@@ -50,7 +50,9 @@ This functions are written for diffmicro.exe application.
 #include "global_define.h"
 #include "prep_string.h"
 #include "diffmicro_display.h"
+#ifdef DIFFMICRO_WITH_OPENCV_GUI
 #include "controls_opencv.h"
+#endif
 
 /*!Enumerator that is used to track the variable types*/
 enum ui_variable_type_enum
@@ -173,6 +175,8 @@ enum ui_variable_enum
 
 };
 
+#ifdef DIFFMICRO_WITH_OPENCV_GUI
+/*!entry of the OpenCV configuration window*/
 class ui_variable
 {
 public:
@@ -184,6 +188,7 @@ public:
 	int type;
 	bool flg;
 };
+#endif
 
 
 
@@ -285,6 +290,11 @@ class diffmicro_user_interface
 		/*File that indicates which images are valid. It can only be used in FIFO mode.*/
 		std::string file_valid_images;
 
+#ifdef DIFFMICRO_WITH_OPENCV_GUI
+		// ---- OpenCV configuration window (only built with DIFFMICRO_WITH_OPENCV_GUI) ----
+		/*!Creates the configuration window and its controls. Called only when the GUI is requested.*/
+		void init_gui();
+
 		bool get_bool(int id);
 		INDEX get_int(int id);
 		std::string get_string(int id);
@@ -308,6 +318,7 @@ class diffmicro_user_interface
 		ui_variable* active_variable;
 
 		ui_variable* get_variable(int id);
+#endif
 
 		/*!
 		vector of the files to be processed
@@ -317,8 +328,10 @@ class diffmicro_user_interface
 		std::vector<bool> flg_valid_image;
 		/*!time stamp for each image*/
 		std::vector<MY_REAL> time;
-		/*!*/
+#ifdef DIFFMICRO_WITH_OPENCV_GUI
+		/*!controls of the configuration window (empty until init_gui() is called)*/
 		std::list<ui_variable*> option;
+#endif
 
 		/*!
 		class initialization from file. The input entry must be store in diffrenet The file is made with a series of tags in char* format that sould be satisfaid.
@@ -327,6 +340,8 @@ class diffmicro_user_interface
 		*/
 		bool load(std::string file_ui);
 
+#ifdef DIFFMICRO_WITH_OPENCV_GUI
+		/*!writes the values of the configuration window to file*/
 		bool save(std::string filename = "");
 
 		static int keyboard_refresh(int key);
@@ -338,12 +353,14 @@ class diffmicro_user_interface
 		/*!This method converts the graphical user interface into the text based one*/
 		void gui_to_variables();
 
-		void write_time_sequence_to_file();
-
 		void close_window();
+#endif
+
+		void write_time_sequence_to_file();
 
 protected:
 
+#ifdef DIFFMICRO_WITH_OPENCV_GUI
 	std::string name;
 
 	cv::Mat panel;
@@ -354,6 +371,7 @@ protected:
 	float *xx_previous;
 	float *xx_onclick;
 	float *xx_onrelease;
+#endif
 
 private:
 
@@ -362,6 +380,7 @@ private:
 	*/
 	bool prep_file_list(std::string path, std::vector<std::string > &list_file);
 
+#ifdef DIFFMICRO_WITH_OPENCV_GUI
 	/*! method used by all_setted*/
 	int check_path_set_box(int check_box_id, int variable_id);
 	/*! method used by all_setted*/
@@ -374,10 +393,12 @@ private:
 	void add_input_line(int n_cols, int n_rows, int line, int check_box_id, int label_id, std::string label, int variable_id, int variable_type, std::string defaultvalue = "");
 	/*!Used at creation of the window of the GUI*/
 	void add_button_line(int n_cols, int n_rows, int line, int check_box_id, int button_id, std::string label_true, std::string label_false, int variable_id, int variable_type, std::string defaultvalue = "");
+	void initialize();
+	bool flg_gui_initialized;
+#endif
 
 	bool adjust_time_spacing(std::vector<std::string> &file_list, std::vector<MY_REAL> time_input, MY_REAL time_step, std::vector<bool> &flg_valid_image);
 
-	void initialize();
 	void translate();
 
 };
@@ -559,12 +580,17 @@ bool load_one_column_file(std::string filename, std::vector<MY_TYPE> &vet)
 	return true;
 }
 
+#ifdef DIFFMICRO_WITH_OPENCV_GUI
 ui_variable* select_control(ui_variable* to_be_selected, std::list<ui_variable*> lst);
+#endif
 
-/*This function starts the graphical user interface.
+/*This function decides whether the interactive configuration window is opened, and opens it if needed.
 If flg_force_start_gui is false (file given on the command line) the file is only loaded, and the GUI is opened only if the file asks for it ("start 0").
-Returns false if the file is invalid: the caller should stop, the file is not modified.
-In the GUI the user's file is written only after the values have been confirmed and checked with load().*/
-bool start_gui(std::string file_ui, bool flg_force_start_gui = false);
+No window is created when the GUI is not opened.
+Returns false if the program must stop: invalid file (the file is not modified), or GUI requested but not available
+(build with DIFFMICRO_WITH_OPENCV_GUI=OFF, or no display). The reason is printed on std::cerr.
+In the GUI the user's file is written only after the values have been confirmed and checked with load().
+flg_gui_opened is set to true if the configuration window was shown.*/
+bool start_gui(std::string file_ui, bool flg_force_start_gui, bool &flg_gui_opened);
 
 #endif

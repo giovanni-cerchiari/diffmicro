@@ -30,16 +30,59 @@ This file is part of diffmicro.
 */
 
 #include "stdafx.h"
-#include "diffmicro_io.h"
-#include "radial_storage_lut.h"
 #include "diffmicro_display.h"
-#include "histogram.h"
-#include "my_math.h"
+#include <cstdlib>
 
 bool flg_display_read(false);
+
+bool graph_mode_available()
+{
+#ifdef DIFFMICRO_WITH_OPENCV_GUI
+	return true;
+#else
+	return false;
+#endif
+}
+
+bool gui_display_available(std::string &why)
+{
+#ifndef DIFFMICRO_WITH_OPENCV_GUI
+	why = "this diffmicro was built without the OpenCV graphical interface (CMake option DIFFMICRO_WITH_OPENCV_GUI=OFF)";
+	return false;
+#elif defined(_WIN32) || defined(__APPLE__)
+	why = "";
+	return true;
+#else
+	const char *x11 = std::getenv("DISPLAY");
+	const char *wayland = std::getenv("WAYLAND_DISPLAY");
+	if (((NULL != x11) && (0 != x11[0])) || ((NULL != wayland) && (0 != wayland[0])))
+	{
+		why = "";
+		return true;
+	}
+	why = "no display is available (neither DISPLAY nor WAYLAND_DISPLAY is set)";
+	return false;
+#endif
+}
+
+#ifdef DIFFMICRO_WITH_OPENCV_GUI
+//==================================================================================================
+// OpenCV implementation
+
+#include "diffmicro_io.h"
+#include "radial_storage_lut.h"
+#include "histogram.h"
+#include "my_math.h"
+#include "figure_opencv.h"
+#include "keyboard_opencv.h"
+
+static bool flg_graph_mode_open(false);
 INDEX display_read_mat_dimx;
 INDEX display_read_mat_dimy;
 double *display_read_mat;
+static void initilize_display(INDEX dimx, INDEX dimy, INDEX dimfile);
+static void close_display();
+
 window_display_opencv *read_image_window(NULL);
 histogram<double,unsigned int> read_image_histogram;
 double *x_histo(NULL);
@@ -66,7 +109,7 @@ scatter_opencv *average_scatter(NULL);
 double *x_avg(NULL);
 double *y_avg(NULL);
 
-void initilize_display(INDEX dimx, INDEX dimy, INDEX dimfile)
+static void initilize_display(INDEX dimx, INDEX dimy, INDEX dimfile)
 {
 	INDEX i,dim;
 	int desktop_dimx, desktop_dimy;
@@ -241,10 +284,10 @@ void display_power_spectrum_normal(INDEX dist, STORE_REAL *pw)
 	dim = display_read_mat_dimx * display_read_mat_dimy / 2;
 	for (i = 0; i < dim; ++i) display_pw_mat[i] = (double)(pw[i]);
 	pw_window->show();
-	waitkeyboard(0);
+	waitkeyboard(0); // debug only (flg_debug), waits for a key on purpose
 }
 
-void close_display()
+static void close_display()
 {
 	close_figure_enviroment();
 	if (NULL != display_read_mat)	delete[] display_read_mat;
@@ -341,3 +384,85 @@ void display_update_azhavg(INDEX dimr, double *azhavg)
 			display_azhavg_y[i] = 0.0;
 	azhavg_window->show();
 }
+
+/*!plot of a vector versus the image index (image means, number of averages)*/
+template<typename TYPE>
+static void display_average(INDEX dimfilelist, TYPE *average, window_display_opencv **win, scatter_opencv **sc, double **x, double **y, std::string ylabel)
+{
+	INDEX i;
+	axes_opencv *axes;
+
+	*sc = new scatter_opencv;
+	*x = new double[dimfilelist];
+	*y = new double[dimfilelist];
+	(*sc)->dimpoint = dimfilelist;
+	(*sc)->x = *x;
+	(*sc)->y = *y;
+	(*sc)->label = ylabel;
+	for (i = 0; i < dimfilelist; ++i)
+	{
+		(*x)[i] = (double)(i);
+		(*y)[i] = (double)(average[i]);
+	}
+	*win = plot(-1, *sc);
+	axes = get_axes(*win);
+	axes->xlabel = "time distance";
+	axes->ylabel = ylabel;
+
+	(*win)->show();
+}
+
+void display_average_counter(INDEX dimfilelist, unsigned int *counter)
+{
+	display_average(dimfilelist, counter, &average_counter_window, &average_counter_scatter, &x_avg_counter, &y_avg_counter, "avg counter");
+}
+
+void display_image_mean(INDEX dimfilelist, STORE_REAL *image_mean)
+{
+	display_average(dimfilelist, image_mean, &average_window, &average_scatter, &x_avg, &y_avg, "average intensity");
+}
+
+void open_graph_mode(INDEX dimx, INDEX dimy, INDEX dimfile)
+{
+	if (true == flg_graph_mode_open) return;
+	// waitkeyboard() loops until refresh() returns ESC: during the computation it must only let the
+	// windows refresh (one pass), it must never wait for the user
+	refresh = refresh_exit;
+	init_figure_enviroment();
+	initilize_display(dimx, dimy, dimfile);
+	flg_graph_mode_open = true;
+}
+
+void close_graph_mode()
+{
+	if (false == flg_graph_mode_open) return;
+	waitkeyboard(10);
+	close_display();
+	flg_graph_mode_open = false;
+}
+
+void display_wait(int delay_ms)
+{
+	if (false == flg_graph_mode_open) return;
+	waitkeyboard(delay_ms);
+}
+
+#else
+//==================================================================================================
+// build without the OpenCV GUI: main() refuses GRAPH_MODE 1, these functions are never reached
+
+void open_graph_mode(INDEX dimx, INDEX dimy, INDEX dimfile) {}
+void close_graph_mode() {}
+void display_wait(int delay_ms) {}
+void display_read(unsigned short *img) {}
+void display_execution_map(INDEX dimfilelist, unsigned char *exe_map) {}
+void update_execution_map(INDEX dimfilelist, unsigned char* exe_map) {}
+void display_average_counter(INDEX dimfilelist, unsigned int *counter) {}
+void display_image_mean(INDEX dimfilelist, STORE_REAL *image_mean) {}
+void display_power_spectrum_r(INDEX dist, STORE_REAL *pw) {}
+void display_power_spectrum_normal(INDEX dist, STORE_REAL *pw) {}
+void display_radial_lut(INDEX dimy, INDEX dimx, INDEX dim_radial_lut, unsigned int* lut) {}
+void display_open_azhavg(INDEX dimr) {}
+void display_update_azhavg(INDEX dimr, double* azhavg) {}
+
+#endif

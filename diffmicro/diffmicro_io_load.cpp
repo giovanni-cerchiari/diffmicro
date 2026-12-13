@@ -52,6 +52,8 @@ bool get_file_lines_number(std::string filename, INDEX &n_lines)
 	return true;
 }
 
+#ifdef DIFFMICRO_WITH_OPENCV_GUI
+// conversion between the values and the OpenCV configuration window, and saving of the window values
 void diffmicro_user_interface::variables_to_gui()
 {
 	set_string(PATH_IMAGES, path_input);
@@ -191,6 +193,8 @@ bool diffmicro_user_interface::save(std::string filename)
 	fout.close();
 	return true;
 }
+
+#endif // DIFFMICRO_WITH_OPENCV_GUI
 
 bool diffmicro_user_interface::load(std::string file_ui)
 {
@@ -368,8 +372,8 @@ bool diffmicro_user_interface::load(std::string file_ui)
 
 		std::getline(fin, line);
 	}
-	// values that all_setted() refuses: accepted here they would let the run start and then hang at the end
-	// (waitkeyboard waits until all_setted() is true)
+	// values that the options window (all_setted()) refuses, checked here for the command-line path, which
+	// creates no window: a missing valid-image file or thread numbers <= 0 would hang or crash the run
 	if ((true == this->flg_valid_image_file) && (0 == this->flg_valid_image.size()))
 	{
 		std::cerr << "invalid flg_file_valid_image 1 : file_valid_images is missing" << std::endl;
