@@ -148,7 +148,8 @@ The installed tree: `bin/diffmicro`, `bin/diffmicro-gui` (it runs the `diffmicro
 FFTW, OpenCV and its codecs, Qt 6 with the plugins xcb / offscreen / image formats in `lib/qt6/plugins`, the toolchain's
 libstdc++), and the programs get the RPATH `$ORIGIN/../lib`: the package runs without the build environment (e.g. the
 micromamba env) and without `LD_LIBRARY_PATH`, from any folder. No launcher script. Not copied, taken from the computer:
-the C library (glibc not older than the build's), the NVIDIA driver (`libcuda`, needed for the GPU paths only),
+the C library (glibc not older than the build's: 2.38 with the sysroot of `environment.yml`, i.e. Debian 13,
+Ubuntu 24.04 or newer), the NVIDIA driver (`libcuda`, needed for the GPU paths only),
 OpenGL / EGL, X11 / xcb core, fontconfig / freetype (same choice as the AppImage exclude list; regular expressions in
 `DIFFMICRO_BUNDLE_EXCLUDE`); libraries of the system folders are not copied either. Built from the env of this
 repository the archive is about 300 MB (560 MB unpacked, of which cuFFT is 280 MB). The licences allow the

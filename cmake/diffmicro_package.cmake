@@ -153,7 +153,10 @@ else()
   set(CPACK_DEBIAN_PACKAGE_MAINTAINER "diffmicro developers")
   set(CPACK_DEBIAN_PACKAGE_SECTION "science")
   set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT)
-  set(CPACK_DEBIAN_PACKAGE_DEPENDS "libc6 (>= 2.28), libgl1, libegl1, libx11-6, libxcb1, libfontconfig1, libfreetype6")
+  # glibc: the programs built with the conda sysroot of environment.yml (2.39) need GLIBC_2.38 (objdump -T); the bundled
+  # libraries need less. Set DIFFMICRO_DEB_MIN_GLIBC for other toolchains.
+  set(DIFFMICRO_DEB_MIN_GLIBC "2.38" CACHE STRING "libc6 version required by the .deb package")
+  set(CPACK_DEBIAN_PACKAGE_DEPENDS "libc6 (>= ${DIFFMICRO_DEB_MIN_GLIBC}), libgl1, libegl1, libx11-6, libxcb1, libfontconfig1, libfreetype6")
   set(CPACK_DEBIAN_PACKAGE_RECOMMENDS "nvidia-driver | libcuda1")
   set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS OFF)
   set(CPACK_PROJECT_CONFIG_FILE "${CMAKE_CURRENT_LIST_DIR}/diffmicro_cpack_options.cmake")   # DEB: /opt/diffmicro
