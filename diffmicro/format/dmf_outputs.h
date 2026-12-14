@@ -42,7 +42,9 @@ All binary files are written by write_mat_to_file / write_vet_to_file (diffmicro
                                    shared between neighbouring rings by sub-pixel areas, cpp-routine/angular_integ.h).
                                    In physical units, for an image side of S pixels (image_size of the log), camera
                                    pixel size p and magnification M: q_k = 2 pi k M / (S p) (a pattern of period S/k
-                                   pixels has its peak in column k)
+                                   pixels has its peak in column k). Files written by versions before the fix of
+                                   rad_to_ind_w (December 2026) used only the diagonal sub-pixels of each pixel (slightly
+                                   different ring weights): their _dinamics.mat differ slightly; spectra are unchanged.
   <out><name>_average.vet          image means (flg_write_images_average 1): N values, one per image of the run. Value =
                                    DC term of the scaled image FFT = sum / (sqrt(Npix) * 65536) = sqrt(Npix) * <I> / 65536
                                    (the "DC" convention), 1 for a null image

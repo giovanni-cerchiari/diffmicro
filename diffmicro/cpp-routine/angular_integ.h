@@ -343,7 +343,7 @@ protected:
 				yy *= yy;
 				for(i=0; i<m_px_div; ++i)
 					{
-						xx = left + step * (FLOAT_OUT)(j);
+						xx = left + step * (FLOAT_OUT)(i); // column index (was j: only the diagonal sub-points were sampled)
 						r2 = yy + xx * xx;
 
 						if(r2 < rint2_1)

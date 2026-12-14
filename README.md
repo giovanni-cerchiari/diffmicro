@@ -292,6 +292,9 @@ All the images of a series must have the size and bit depth of the first one: an
 
 **Output**
 The program outputs the structure function $`d(m)`$ and their azimuthal average in a dedicated output folder specified by the user.
+Azimuthal averages (`_dinamics.mat`) written by versions before December 2026 sampled only the diagonal sub-pixels of each
+pixel when sharing it between neighbouring rings (slightly different ring weights), so old and new `_dinamics.mat` differ
+slightly (typically below 1 %, up to a few % for single bins); the spectra are unchanged.
 A log file is created after execution of the program which contains some informations on the run, for example execution time, etc ... .
 
 **Usage**
